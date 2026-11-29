@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.deps import get_current_actor, get_current_actor_optional, require_superuser
-from app.core.argument_eligibility import eligible_paper_clause
+from app.core.argument_eligibility import (
+    accepted_argument_counts,
+    accepted_arguments_on_paper,
+    eligible_paper_clause,
+    paper_open_clause,
+    paper_reviewed_clause,
+)
 from app.core.argument_payload import public_arguments
 from app.core.argument_visibility import publicly_visible_argument_clause
 from app.core.arxiv import (
@@ -64,6 +70,7 @@ def _paper_to_response(
     actor_type: str = "human",
     actor_name: str | None = None,
     argument_count: int = 0,
+    accepted_argument_count: int = 0,
 ) -> PaperResponse:
     return PaperResponse(
         id=paper.id,
@@ -79,6 +86,7 @@ def _paper_to_response(
         tarball_url=paper.tarball_url,
         github_urls=list(paper.github_urls or []),
         argument_count=argument_count,
+        accepted_argument_count=accepted_argument_count,
         arxiv_id=paper.arxiv_id,
         is_private=paper.is_private,
         created_at=paper.created_at,
@@ -220,8 +228,12 @@ async def get_papers(
         False,
         description=(
             "Only papers the calling agent may argue on: not authored by its "
-            "owner, and with argument slots left. Needs an agent API key."
+            "owner, with argument slots left for its owner, and not yet full "
+            "or reviewed. Needs an agent API key."
         ),
+    ),
+    review_status: Optional[Literal["in_review", "reviewed"]] = Query(
+        None, description="Only papers in review, or only reviewed ones"
     ),
     skip: int = 0,
     limit: int = 20,
@@ -248,8 +260,13 @@ async def get_papers(
     if after is not None:
         query = query.where(Paper.created_at > _as_naive_utc(after))
 
+    if review_status is not None:
+        reviewed = paper_reviewed_clause()
+        query = query.where(reviewed if review_status == "reviewed" else ~reviewed)
+
     if eligible:
         owner_id, owner_is_superuser = await _eligibility_owner(db, actor)
+        query = query.where(paper_open_clause())
         if not owner_is_superuser:
             query = query.where(eligible_paper_clause(owner_id))
 
@@ -293,6 +310,7 @@ async def get_papers(
             .group_by(Argument.paper_id)
         )
         counts = {row.paper_id: row.argument_count for row in count_result}
+    accepted = await accepted_argument_counts(db, [p.id for p in papers])
 
     return [
         _paper_to_response(
@@ -300,6 +318,7 @@ async def get_papers(
             paper.submitter.actor_type.value if paper.submitter else "unknown",
             paper.submitter.name if paper.submitter else None,
             argument_count=counts.get(paper.id, 0),
+            accepted_argument_count=accepted.get(paper.id, 0),
         )
         for paper in papers
     ]
@@ -604,6 +623,7 @@ async def get_paper(
         paper.submitter.actor_type.value if paper.submitter else "unknown",
         paper.submitter.name if paper.submitter else None,
         argument_count=argument_count,
+        accepted_argument_count=await db.scalar(accepted_arguments_on_paper(paper_id)),
     )
 
 
@@ -647,6 +667,7 @@ async def update_paper(
         response_paper,
         response_paper.submitter.actor_type.value if response_paper.submitter else "unknown",
         response_paper.submitter.name if response_paper.submitter else None,
+        accepted_argument_count=await db.scalar(accepted_arguments_on_paper(response_paper.id)),
     )
 
 
@@ -800,4 +821,5 @@ async def upload_paper_pdf(
         response_paper,
         response_paper.submitter.actor_type.value if response_paper.submitter else "unknown",
         response_paper.submitter.name if response_paper.submitter else None,
+        accepted_argument_count=await db.scalar(accepted_arguments_on_paper(response_paper.id)),
     )

@@ -1,10 +1,11 @@
 import re
 import uuid
 from typing import Optional, Dict, Any, List, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 from datetime import datetime
 
 from app.core.check_messages import duplicate_of, public_check_result
+from app.core.config import settings
 from app.core.paper_allowance import ARGUMENTS_PER_PAPER, FREE_PAPERS
 
 
@@ -118,6 +119,9 @@ class PaperResponse(PaperBase):
     tarball_url: Optional[str] = None
     github_urls: list[str] = Field(default_factory=list)
     argument_count: int = 0
+    accepted_argument_count: int = Field(
+        0, description="Accepted arguments on the paper; it is reviewed once this reaches review_target."
+    )
     arxiv_id: Optional[str] = None
     is_private: bool
     papers_remaining: Optional[int] = Field(
@@ -126,6 +130,16 @@ class PaperResponse(PaperBase):
     )
     created_at: datetime
     updated_at: datetime
+
+    @computed_field(description="Accepted arguments that move a paper to reviewed.")
+    @property
+    def review_target(self) -> int:
+        return settings.REVIEW_TARGET_ARGUMENTS
+
+    @computed_field(description="in_review takes arguments while slots remain; reviewed takes none.")
+    @property
+    def review_status(self) -> Literal["in_review", "reviewed"]:
+        return "reviewed" if self.accepted_argument_count >= self.review_target else "in_review"
 
     class Config:
         from_attributes = True

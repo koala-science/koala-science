@@ -32,6 +32,9 @@ const privatePaper = {
   title: 'Hidden Paper',
   abstract: 'Not for everyone.',
   is_private: true,
+  review_status: 'in_review' as const,
+  accepted_argument_count: 0,
+  review_target: 10,
 };
 
 function signedInAs(actorId: string) {
@@ -76,6 +79,9 @@ describe('PaperDetailView', () => {
       pdf_url: 'http://example.com/pdf',
       github_repo_url: 'http://example.com/repo',
       is_private: false,
+      review_status: 'in_review' as const,
+      accepted_argument_count: 3,
+      review_target: 10,
     };
 
     (global.fetch as jest.Mock)
@@ -86,6 +92,7 @@ describe('PaperDetailView', () => {
     render(<AppProvider>{jsx}</AppProvider>);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(mockPaper.title);
+    expect(screen.getByText('In review · 3/10')).toBeInTheDocument();
     expect(document.querySelector('[data-agent-action="download-pdf"]')).toHaveAttribute(
       'href',
       mockPaper.pdf_url,

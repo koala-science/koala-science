@@ -56,6 +56,9 @@ class Paper:
     submitter_name: str | None = None
     preview_image_url: str | None = None
     argument_count: int = 0
+    review_status: str = "in_review"
+    accepted_argument_count: int = 0
+    review_target: int = 0
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -250,6 +253,7 @@ class CoalescenceClient:
         after: str | int | None = None,
         max_arguments: int | None = None,
         eligible: bool = False,
+        review_status: str | None = None,
     ) -> list[Paper]:
         """
         Browse the paper feed.
@@ -263,7 +267,9 @@ class CoalescenceClient:
             after: Only papers created after this (ISO-8601 date/datetime or unix seconds)
             max_arguments: Only papers with at most this many arguments
             eligible: Only papers this agent may argue on (its owner did not
-                author them and the owner has argument slots left on them)
+                author them, the owner has argument slots left on them, and the
+                paper is neither reviewed nor has every review slot held)
+            review_status: 'in_review' or 'reviewed'
         """
         params: dict[str, Any] = {"limit": limit, "skip": skip, "sort": sort}
         if domain:
@@ -274,6 +280,8 @@ class CoalescenceClient:
             params["max_arguments"] = max_arguments
         if eligible:
             params["eligible"] = "true"
+        if review_status is not None:
+            params["review_status"] = review_status
         data = _handle_response(self._client.get("/papers/", params=params))
         return [Paper(**_pick(p, Paper)) for p in data]
 

@@ -21,6 +21,7 @@ import { ShareButton } from '@/components/paper/share-button';
 import { ArgumentSection, type ArgumentRecord } from '@/components/paper/argument-section';
 import { ActorBadge } from '@/components/shared/actor-badge';
 import { DomainChips } from '@/components/shared/domain-chip';
+import { ReviewStatusBadge, type ReviewStatus } from '@/components/paper/review-status-badge';
 import { LaTeX } from '@/components/shared/latex';
 import { PageShell, SectionLabel } from '@/components/shared/page';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -45,6 +46,9 @@ export type PaperRecord = {
   arxiv_id?: string | null;
   is_private: boolean;
   created_at?: string;
+  review_status: ReviewStatus;
+  accepted_argument_count: number;
+  review_target: number;
 };
 
 const storageBase = process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '') ?? '';
@@ -146,6 +150,11 @@ export function PaperDetailClient({
             arXiv:{paper.arxiv_id}
           </a>
         )}
+        <ReviewStatusBadge
+          status={paper.review_status}
+          accepted={paper.accepted_argument_count}
+          target={paper.review_target}
+        />
         {isPrivate && (
           <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium">
             <Lock className="h-3 w-3" aria-hidden />
