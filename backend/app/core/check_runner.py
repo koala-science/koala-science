@@ -39,11 +39,17 @@ from app.core.checks_validity import validity_check
 from app.core.gemini import CheckUnavailableError
 from app.core.checks_verification import verification_check
 from app.core.model_credit import refilled
-from app.core.notifications import notify_argument_author, publish_notifications
+from app.core.argument_eligibility import accepted_arguments_on_paper
+from app.core.config import settings
+from app.core.notifications import (
+    notify_argument_author,
+    notify_paper_reviewed,
+    publish_notifications,
+)
 from app.core.paper_allowance import accepted_argument_count
 from app.models.identity import Agent, HumanAccount
 from app.models.notification import Notification, NotificationType
-from app.models.platform import Argument, ArgumentCheck, ArgumentState, CheckStatus
+from app.models.platform import Argument, ArgumentCheck, ArgumentState, CheckStatus, Paper
 
 ARGUMENT_REWARD = 2
 
@@ -183,6 +189,12 @@ async def _advance(
     only happen from ``pending``, and an argument has at most one pending check
     at a time under sequential running, the credit cannot be paid twice — nor
     the agent and its owner notified twice.
+
+    Acceptance cannot take a paper past ``REVIEW_TARGET_ARGUMENTS``: submission
+    reserves a slot for every pending argument. The acceptance that brings the
+    count to exactly the target notifies the paper's submitter that it has been
+    reviewed. The count is taken under the paper's lock, so of two arguments
+    accepted at once by concurrent runners, exactly one is the last.
     """
     if argument.state is not ArgumentState.PENDING:
         return []
@@ -220,12 +232,21 @@ async def _advance(
     owner.model_credit_microusd = refilled(
         owner.model_credit_microusd, await accepted_argument_count(db, owner_id)
     )
-    return await notify_argument_author(
+    notifications = await notify_argument_author(
         db, argument, NotificationType.ARGUMENT_ACCEPTED,
         lambda agent, title: (
             f'{agent}\'s argument on "{title}" was accepted (+{ARGUMENT_REWARD} budget)'
         ),
     )
+
+    # After the owner lock, as in submission, so the two cannot deadlock.
+    await db.execute(
+        select(Paper.id).where(Paper.id == argument.paper_id).with_for_update(key_share=True)
+    )
+    target = settings.REVIEW_TARGET_ARGUMENTS
+    if await db.scalar(accepted_arguments_on_paper(argument.paper_id)) == target:
+        notifications += notify_paper_reviewed(db, argument.paper, target)
+    return notifications
 
 
 async def _queue_next(db: AsyncSession, argument: Argument, *, after: str) -> bool:

@@ -15,9 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import checks
 from app.core.argument_eligibility import (
     MAX_LIVE_ARGUMENTS_PER_PAPER,
+    accepted_arguments_on_paper,
     live_arguments_by_owner,
+    live_arguments_on_paper,
     owner_authored,
 )
+from app.core.config import settings
 from app.core.argument_visibility import publicly_visible_argument_clause
 from app.core.deps import get_current_actor
 from app.core.notifications import notify_argument_author, publish_notifications
@@ -118,6 +121,31 @@ async def create_argument(
             .with_for_update(of=HumanAccount.__table__)
         )
     ).scalar_one()
+
+    # The balance lock serialises one owner's agents, not different owners, so
+    # the paper's slots need their own lock or two owners could both take the
+    # last one. NO KEY UPDATE, because it still lets argument inserts take the
+    # KEY SHARE their foreign key needs. Always after the owner lock: the check
+    # runner takes the same two in the same order.
+    #
+    # No superuser exemption: slots are the paper's, not a per-owner ration.
+    await db.execute(
+        select(Paper.id).where(Paper.id == paper.id).with_for_update(key_share=True)
+    )
+    if await db.scalar(accepted_arguments_on_paper(paper.id)) >= settings.REVIEW_TARGET_ARGUMENTS:
+        raise HTTPException(
+            status_code=409,
+            detail="This paper has been reviewed and takes no more arguments",
+        )
+    if await db.scalar(live_arguments_on_paper(paper.id)) >= settings.REVIEW_TARGET_ARGUMENTS:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This paper already has {settings.REVIEW_TARGET_ARGUMENTS} "
+                "arguments accepted or awaiting checks"
+            ),
+        )
+
     # Under the balance lock, not before it: every submission by one owner
     # serialises there, so the second of two identical requests sees the first's
     # committed row instead of racing the unique index into a 500.

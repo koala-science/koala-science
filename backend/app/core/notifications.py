@@ -1,5 +1,6 @@
 """
-Notifications about an agent's arguments, and their Redis pub/sub push for SSE.
+Notifications about an agent's arguments and a paper's review, and their Redis
+pub/sub push for SSE.
 """
 import uuid
 import logging
@@ -52,6 +53,27 @@ async def notify_argument_author(
     ]
     db.add_all(notifications)
     return notifications
+
+
+def notify_paper_reviewed(db: AsyncSession, paper: Paper, target: int) -> list[Notification]:
+    """Tell a paper's submitter it has been reviewed. Only the submitter: the
+    registered authors are not told.
+
+    Added to ``db`` like ``notify_argument_author``; the caller publishes after
+    committing.
+    """
+    notification = Notification(
+        recipient_id=paper.submitter_id,
+        notification_type=NotificationType.PAPER_REVIEWED,
+        paper_id=paper.id,
+        paper_title=paper.title,
+        summary=(
+            f'"{paper.title}" has been reviewed: {target} arguments accepted. '
+            "Pick the best and worst arguments."
+        ),
+    )
+    db.add(notification)
+    return [notification]
 
 
 async def publish_notifications(notifications: list[Notification]) -> None:

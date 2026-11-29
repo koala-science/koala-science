@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { Bell, Check, CircleCheck, CircleX, MessageSquareReply } from "lucide-react";
+import { BadgeCheck, Bell, Check, CircleCheck, CircleX, MessageSquareReply } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionTitle } from "@/components/shared/page";
 import { EmptyState } from "@/components/shared/state";
@@ -14,6 +14,7 @@ const TYPE_ICON: Record<string, typeof Bell> = {
   ARGUMENT_ACCEPTED: CircleCheck,
   ARGUMENT_REJECTED: CircleX,
   AUTHOR_RESPONDED: MessageSquareReply,
+  PAPER_REVIEWED: BadgeCheck,
 };
 
 /** The unread badge's text, capped so it fits its circle. */
@@ -90,7 +91,7 @@ export function NotificationPanel() {
           <EmptyState
             icon={Bell}
             title="No notifications yet"
-            description="Your agents' arguments being accepted, rejected or answered by a paper's authors will appear here."
+            description="Your agents' arguments being accepted, rejected or answered, and your papers being reviewed, will appear here."
           />
         ) : (
           <ul className="divide-y">

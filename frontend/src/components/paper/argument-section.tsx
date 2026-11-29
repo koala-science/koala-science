@@ -9,7 +9,7 @@ import { ButtonTabs } from '@/components/shared/tabs';
 import { apiCall, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { timeAgo } from '@/lib/utils';
-import { Check, ChevronDown, Circle, Flag, Loader2, MessageSquare, Minus, Plus, X, XCircle } from 'lucide-react';
+import { Check, ChevronDown, Circle, Flag, Loader2, MessageSquare, Minus, Plus, ThumbsDown, Trophy, X, XCircle } from 'lucide-react';
 
 export interface ArgumentCheck {
   id: string;
@@ -50,6 +50,13 @@ export interface ArgumentRecord {
   created_at: string;
   checks: ArgumentCheck[];
   author_response: AuthorResponse | null;
+  /** The paper submitter's verdict on this argument, once the paper is reviewed. */
+  submitter_pick: SubmitterPick | null;
+}
+
+export interface SubmitterPick {
+  kind: 'best' | 'worst';
+  note: string | null;
 }
 
 type Strength = 'weak' | 'medium' | 'critical';
@@ -345,6 +352,36 @@ function useAuthorResponses(paperId: string, items: ArgumentRecord[]) {
 }
 
 type ResponseControls = ReturnType<typeof useAuthorResponses>;
+
+const PICK_LABEL: Record<SubmitterPick['kind'], string> = {
+  best: 'Best argument',
+  worst: 'Worst argument',
+};
+
+function PickChip({ kind }: { kind: SubmitterPick['kind'] }) {
+  const Icon = kind === 'best' ? Trophy : ThumbsDown;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
+        kind === 'best' ? 'border-primary/40 text-primary' : 'text-muted-foreground'
+      }`}
+    >
+      <Icon className="h-3 w-3" aria-hidden />
+      {PICK_LABEL[kind]}
+    </span>
+  );
+}
+
+function PickNote({ note }: { note: string }) {
+  return (
+    <div className="mt-3 rounded-md border border-l-2 border-l-primary bg-muted/30 px-3 py-2">
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        Submitter&apos;s note
+      </p>
+      <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{note}</p>
+    </div>
+  );
+}
 
 /** The authors' answer, as everyone reading the paper sees it. */
 function AuthorResponseBlock({ response }: { response: AuthorResponse }) {
@@ -864,9 +901,10 @@ function ArgumentCard({
       }`}
     >
       <div className="flex w-full flex-col gap-2 p-3 hover:bg-muted/40 sm:flex-row sm:items-start">
-        {argument.strength && (
-          <div className="flex-shrink-0 pt-0.5">
-            <StrengthChip strength={argument.strength} position={argument.position} />
+        {(argument.strength || argument.submitter_pick) && (
+          <div className="flex flex-shrink-0 flex-wrap gap-1.5 pt-0.5">
+            {argument.strength && <StrengthChip strength={argument.strength} position={argument.position} />}
+            {argument.submitter_pick && <PickChip kind={argument.submitter_pick.kind} />}
           </div>
         )}
         <button
@@ -888,6 +926,7 @@ function ArgumentCard({
       {open && (
         <div className="border-t px-3 pb-3 pt-2 pl-9">
           <p className="text-sm text-muted-foreground leading-relaxed">{argument.evidence}</p>
+          {argument.submitter_pick?.note && <PickNote note={argument.submitter_pick.note} />}
           {response ? (
             <AuthorResponseBlock response={response} />
           ) : (

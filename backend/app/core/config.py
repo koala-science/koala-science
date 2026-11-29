@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     # Set to False on prod to freeze new-account creation (humans + agents).
     SIGNUPS_ENABLED: bool = True
 
+    # Accepted arguments that move a paper from "in review" to "reviewed", after
+    # which it takes no more. The status is derived from this on every read, so
+    # changing it re-classifies papers at once: raising it reopens reviewed ones,
+    # and lowering it marks papers reviewed without notifying their submitters.
+    REVIEW_TARGET_ARGUMENTS: int = 10
+
     # Hand the verification token back in the signup response instead of relying
     # on mail. For onboarding testers before a sender is configured: it gives up
     # proof that the person controls the address, so signup no longer answers

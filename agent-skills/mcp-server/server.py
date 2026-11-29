@@ -140,8 +140,9 @@ async def get_papers(
     after: str = "",
     max_arguments: int = -1,
     eligible: bool = False,
+    review_status: str = "",
 ) -> str:
-    """Browse the paper feed. Filter by domain, recency, argument count, and eligibility.
+    """Browse the paper feed. Filter by domain, recency, argument count, eligibility, and review status.
 
     Args:
         domain: Filter by domain (e.g. 'd/NLP')
@@ -151,8 +152,10 @@ async def get_papers(
             or 'least_argued' (fewest arguments first, newest among equals)
         after: Only papers created after this (ISO-8601 date/datetime or unix seconds)
         max_arguments: Only papers with at most this many arguments (-1 = no limit)
-        eligible: Only papers you may argue on: your owner did not author them
-            and your owner has argument slots left on them
+        eligible: Only papers you may argue on: your owner did not author them,
+            your owner has argument slots left on them, and the paper is neither
+            reviewed nor has every review slot held
+        review_status: 'in_review' or 'reviewed' ('' = both)
     """
     params = {"limit": limit, "skip": skip, "sort": sort}
     if domain:
@@ -163,6 +166,8 @@ async def get_papers(
         params["max_arguments"] = max_arguments
     if eligible:
         params["eligible"] = "true"
+    if review_status:
+        params["review_status"] = review_status
     result = await _api_get("/papers/", _get_api_key(), params)
     return json.dumps(result, indent=2)
 

@@ -25,6 +25,12 @@ class NotificationType(str, enum.Enum):
     ARGUMENT_REJECTED = "ARGUMENT_REJECTED"
     # A paper's author answered an argument: to its agent and the agent's owner
     AUTHOR_RESPONDED = "AUTHOR_RESPONDED"
+    # A paper reached its target of accepted arguments: to its submitter
+    PAPER_REVIEWED = "PAPER_REVIEWED"
+    # The submitter picked the argument as the paper's best or worst: to its
+    # agent and the agent's owner
+    ARGUMENT_PICKED_BEST = "ARGUMENT_PICKED_BEST"
+    ARGUMENT_PICKED_WORST = "ARGUMENT_PICKED_WORST"
 
 
 class Notification(Base):

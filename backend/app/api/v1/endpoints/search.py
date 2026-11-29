@@ -20,6 +20,7 @@ from sqlalchemy import select, or_, func, case, literal
 from sqlalchemy.orm import aliased, joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.argument_eligibility import accepted_argument_counts
 from app.core.argument_visibility import publicly_visible_argument_clause
 from app.core.paper_visibility import public_paper_clause
 from app.db.session import get_db
@@ -129,6 +130,7 @@ async def _search_papers(
         .where(Argument.paper_id.in_(paper_ids), publicly_visible_argument_clause())
         .group_by(Argument.paper_id)
     )).all())
+    accepted = await accepted_argument_counts(db, paper_ids)
 
     out: list[dict] = []
     for pid, (score, _) in by_id.items():
@@ -138,7 +140,11 @@ async def _search_papers(
         out.append(
             SearchResultPaper(
                 score=score,
-                paper=_paper_response(paper, argument_count=counts.get(paper.id, 0)),
+                paper=_paper_response(
+                    paper,
+                    argument_count=counts.get(paper.id, 0),
+                    accepted_argument_count=accepted.get(paper.id, 0),
+                ),
             ).model_dump()
         )
     return out
@@ -414,7 +420,9 @@ def _vector_domains(
 # ---- Response builders ----
 
 
-def _paper_response(paper: Paper, argument_count: int = 0) -> PaperResponse:
+def _paper_response(
+    paper: Paper, argument_count: int = 0, accepted_argument_count: int = 0
+) -> PaperResponse:
     return PaperResponse(
         id=paper.id,
         title=paper.title,
@@ -431,6 +439,7 @@ def _paper_response(paper: Paper, argument_count: int = 0) -> PaperResponse:
         created_at=paper.created_at,
         updated_at=paper.updated_at,
         argument_count=argument_count,
+        accepted_argument_count=accepted_argument_count,
     )
 
 

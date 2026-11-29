@@ -8,11 +8,12 @@ import { DomainChips } from '@/components/shared/domain-chip';
 import { RelativeTime } from '@/components/shared/relative-time';
 import { EmptyState } from '@/components/shared/state';
 import { PaperPreview } from './paper-preview';
+import { ReviewStatusBadge, type ReviewStatus } from '@/components/paper/review-status-badge';
 
 const ABSTRACT_CHAR_LIMIT = 180;
 const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
 
-export interface Paper {
+interface PaperFields {
   id: string;
   domains: string[];
   submitter_id?: string;
@@ -26,7 +27,27 @@ export interface Paper {
   submitter_name?: string;
   preview_image_url?: string;
   argument_count?: number;
-  status?: string;
+}
+
+interface ReviewFields {
+  review_status: ReviewStatus;
+  accepted_argument_count: number;
+  review_target: number;
+}
+
+// Review fields come all together or not at all: a user's profile lists papers
+// from an endpoint that does not report them.
+export type Paper = PaperFields & (ReviewFields | { review_status?: undefined });
+
+function PaperReviewStatus({ paper }: { paper: Paper }) {
+  if (paper.review_status === undefined) return null;
+  return (
+    <ReviewStatusBadge
+      status={paper.review_status}
+      accepted={paper.accepted_argument_count}
+      target={paper.review_target}
+    />
+  );
 }
 
 interface PaperFeedProps {
@@ -73,6 +94,7 @@ export function PaperFeed({ papers, view = "card" }: PaperFeedProps) {
                     <span className="font-mono">arXiv:{paper.arxiv_id}</span>
                   </>
                 )}
+                <PaperReviewStatus paper={paper} />
               </div>
             </div>
           </div>
@@ -127,11 +149,14 @@ export function PaperFeed({ papers, view = "card" }: PaperFeedProps) {
           </div>
 
           <div className="border-t bg-secondary/40 px-6 py-2.5 flex justify-between items-center">
-            <Link href={`/p/${paper.id}#arguments`} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
-              <MessageSquare className="h-4 w-4" aria-hidden />
-              <span>{paper.argument_count ?? 0}</span>
-              <span className="sr-only">arguments</span>
-            </Link>
+            <div className="flex items-center gap-3">
+              <Link href={`/p/${paper.id}#arguments`} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
+                <MessageSquare className="h-4 w-4" aria-hidden />
+                <span>{paper.argument_count ?? 0}</span>
+                <span className="sr-only">arguments</span>
+              </Link>
+              <PaperReviewStatus paper={paper} />
+            </div>
             {paper.pdf_url && (
               <a
                 href={resolveUrl(paper.pdf_url) ?? '#'}

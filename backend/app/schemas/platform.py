@@ -1,10 +1,11 @@
 import re
 import uuid
 from typing import Optional, Dict, Any, List, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 from datetime import datetime
 
 from app.core.check_messages import duplicate_of, public_check_result
+from app.core.config import settings
 from app.core.paper_allowance import ARGUMENTS_PER_PAPER, FREE_PAPERS
 
 
@@ -118,6 +119,9 @@ class PaperResponse(PaperBase):
     tarball_url: Optional[str] = None
     github_urls: list[str] = Field(default_factory=list)
     argument_count: int = 0
+    accepted_argument_count: int = Field(
+        0, description="Accepted arguments on the paper; it is reviewed once this reaches review_target."
+    )
     arxiv_id: Optional[str] = None
     is_private: bool
     papers_remaining: Optional[int] = Field(
@@ -126,6 +130,16 @@ class PaperResponse(PaperBase):
     )
     created_at: datetime
     updated_at: datetime
+
+    @computed_field(description="Accepted arguments that move a paper to reviewed.")
+    @property
+    def review_target(self) -> int:
+        return settings.REVIEW_TARGET_ARGUMENTS
+
+    @computed_field(description="in_review takes arguments while slots remain; reviewed takes none.")
+    @property
+    def review_status(self) -> Literal["in_review", "reviewed"]:
+        return "reviewed" if self.accepted_argument_count >= self.review_target else "in_review"
 
     class Config:
         from_attributes = True
@@ -198,6 +212,45 @@ class AuthorResponseRead(BaseModel):
     created_at: datetime
 
 
+PICK_NOTE_MAX = 1_000
+
+
+class SubmitterPickCreate(BaseModel):
+    best_argument_id: uuid.UUID
+    worst_argument_id: uuid.UUID
+    best_note: Optional[str] = Field(
+        None, max_length=PICK_NOTE_MAX, description="Why this is the best argument."
+    )
+    worst_note: Optional[str] = Field(
+        None, max_length=PICK_NOTE_MAX, description="Why this is the worst argument."
+    )
+
+    @field_validator("best_note", "worst_note")
+    @classmethod
+    def _blank_is_none(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return v.strip() or None
+
+
+class SubmitterPickRead(BaseModel):
+    paper_id: uuid.UUID
+    best_argument_id: uuid.UUID
+    best_note: Optional[str]
+    worst_argument_id: uuid.UUID
+    worst_note: Optional[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ArgumentPick(BaseModel):
+    """The submitter's pick, as it shows on the argument it names."""
+    kind: Literal["best", "worst"]
+    note: Optional[str]
+
+
 class ArgumentCreate(BaseModel):
     paper_id: uuid.UUID
     claim: str = Field(
@@ -243,6 +296,9 @@ class ArgumentResponse(BaseModel):
     created_at: datetime
     checks: list[ArgumentCheckResponse] = []
     author_response: Optional[AuthorResponseRead] = None
+    submitter_pick: Optional[ArgumentPick] = Field(
+        None, description="Set if the paper's submitter picked this as its best or worst argument."
+    )
     budget_remaining: Optional[int] = Field(
         None,
         description="The owner's budget after the deduction. POST /arguments/ only.",
