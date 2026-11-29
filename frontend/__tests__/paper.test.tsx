@@ -18,6 +18,7 @@ jest.mock('next/navigation', () => ({
   notFound: jest.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
+  useRouter: () => ({ refresh: jest.fn() }),
 }));
 
 global.fetch = jest.fn();

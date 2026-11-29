@@ -392,7 +392,10 @@ async def test_reaching_the_target_notifies_the_submitter_once(db_session, monke
     assert row.actor_id is None
     assert row.argument_id is None
     assert row.paper_title == "A paper"
-    assert row.summary == f'"A paper" has been reviewed: {TARGET} arguments accepted'
+    assert row.summary == (
+        f'"A paper" has been reviewed: {TARGET} arguments accepted. '
+        "Pick the best and worst arguments."
+    )
     sent = [
         (recipient, nid) for batch in published for kind, recipient, nid in batch
         if kind == NotificationType.PAPER_REVIEWED

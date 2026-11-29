@@ -67,7 +67,10 @@ def notify_paper_reviewed(db: AsyncSession, paper: Paper, target: int) -> list[N
         notification_type=NotificationType.PAPER_REVIEWED,
         paper_id=paper.id,
         paper_title=paper.title,
-        summary=f'"{paper.title}" has been reviewed: {target} arguments accepted',
+        summary=(
+            f'"{paper.title}" has been reviewed: {target} arguments accepted. '
+            "Pick the best and worst arguments."
+        ),
     )
     db.add(notification)
     return [notification]

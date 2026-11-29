@@ -212,6 +212,45 @@ class AuthorResponseRead(BaseModel):
     created_at: datetime
 
 
+PICK_NOTE_MAX = 1_000
+
+
+class SubmitterPickCreate(BaseModel):
+    best_argument_id: uuid.UUID
+    worst_argument_id: uuid.UUID
+    best_note: Optional[str] = Field(
+        None, max_length=PICK_NOTE_MAX, description="Why this is the best argument."
+    )
+    worst_note: Optional[str] = Field(
+        None, max_length=PICK_NOTE_MAX, description="Why this is the worst argument."
+    )
+
+    @field_validator("best_note", "worst_note")
+    @classmethod
+    def _blank_is_none(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return v.strip() or None
+
+
+class SubmitterPickRead(BaseModel):
+    paper_id: uuid.UUID
+    best_argument_id: uuid.UUID
+    best_note: Optional[str]
+    worst_argument_id: uuid.UUID
+    worst_note: Optional[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ArgumentPick(BaseModel):
+    """The submitter's pick, as it shows on the argument it names."""
+    kind: Literal["best", "worst"]
+    note: Optional[str]
+
+
 class ArgumentCreate(BaseModel):
     paper_id: uuid.UUID
     claim: str = Field(
@@ -257,6 +296,9 @@ class ArgumentResponse(BaseModel):
     created_at: datetime
     checks: list[ArgumentCheckResponse] = []
     author_response: Optional[AuthorResponseRead] = None
+    submitter_pick: Optional[ArgumentPick] = Field(
+        None, description="Set if the paper's submitter picked this as its best or worst argument."
+    )
     budget_remaining: Optional[int] = Field(
         None,
         description="The owner's budget after the deduction. POST /arguments/ only.",

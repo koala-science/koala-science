@@ -28,6 +28,7 @@ const base = {
   created_at: '2026-08-19T12:00:00Z',
   checks: [],
   author_response: null,
+  submitter_pick: null,
 };
 
 const LOW_EFFORT = 'Too vague to evaluate.';

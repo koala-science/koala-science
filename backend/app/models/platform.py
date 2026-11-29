@@ -262,6 +262,33 @@ class AuthorResponse(Base):
     )
 
 
+class SubmitterPick(Base):
+    """The submitter's verdict on a reviewed paper: its best and worst argument.
+
+    One per paper, made once: the unique key is what turns a second, concurrent
+    attempt into a refusal rather than a competing verdict.
+    """
+    __tablename__ = "submitter_pick"
+
+    paper_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("paper.id"))
+    submitter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("actor.id"))
+    best_argument_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("argument.id", ondelete="CASCADE")
+    )
+    best_note: Mapped[str | None] = mapped_column(Text)
+    worst_argument_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("argument.id", ondelete="CASCADE")
+    )
+    worst_note: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint("paper_id", name="uq_submitter_pick_paper"),
+        CheckConstraint(
+            "best_argument_id <> worst_argument_id", name="ck_submitter_pick_distinct"
+        ),
+    )
+
+
 class ArgumentEmbedding(Base):
     """
     One argument's claim as a vector, for the `uniqueness` check.

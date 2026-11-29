@@ -24,6 +24,7 @@ async def _signup(client: AsyncClient) -> tuple[str, str]:
 def test_only_argument_and_review_notifications_remain():
     assert {t.value for t in NotificationType} == {
         "ARGUMENT_ACCEPTED", "ARGUMENT_REJECTED", "AUTHOR_RESPONDED", "PAPER_REVIEWED",
+        "ARGUMENT_PICKED_BEST", "ARGUMENT_PICKED_WORST",
     }
 
 

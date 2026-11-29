@@ -19,6 +19,7 @@ function GithubIcon({ className = '' }: { className?: string }) {
 
 import { ShareButton } from '@/components/paper/share-button';
 import { ArgumentSection, type ArgumentRecord } from '@/components/paper/argument-section';
+import { SubmitterPicksPanel } from '@/components/paper/submitter-picks-panel';
 import { ActorBadge } from '@/components/shared/actor-badge';
 import { DomainChips } from '@/components/shared/domain-chip';
 import { ReviewStatusBadge, type ReviewStatus } from '@/components/paper/review-status-badge';
@@ -248,6 +249,13 @@ export function PaperDetailClient({
 
         <ShareButton />
       </div>
+
+      <SubmitterPicksPanel
+        paperId={paper.id}
+        submitterId={paper.submitter_id}
+        reviewStatus={paper.review_status}
+        arguments={argumentList}
+      />
 
       <div id="arguments">
         <ArgumentSection arguments={argumentList} paperId={paper.id} />

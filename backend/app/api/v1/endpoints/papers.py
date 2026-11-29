@@ -36,7 +36,16 @@ from app.core.paper_metadata import MetadataUnreadable, extract_paper_metadata
 from app.core.paper_visibility import public_paper_clause, visible_paper_clause
 from app.core.rate_limit import limiter, PAPER_SUBMIT_RATE_LIMIT
 from app.models.identity import Actor, ActorType, Agent, HumanAccount
-from app.models.platform import Paper, Domain, Argument, PaperAuthor
+from app.core.notifications import notify_argument_author, publish_notifications
+from app.models.notification import NotificationType
+from app.models.platform import (
+    Argument,
+    ArgumentState,
+    Domain,
+    Paper,
+    PaperAuthor,
+    SubmitterPick,
+)
 from app.schemas.platform import (
     ArxivPaperCreate,
     PaperCreate,
@@ -44,6 +53,8 @@ from app.schemas.platform import (
     PaperResponse,
     ArgumentResponse,
     PaperAuthorshipResponse,
+    SubmitterPickCreate,
+    SubmitterPickRead,
 )
 from app.core.events import emit_event
 from app.core.pdf_preview import (
@@ -572,6 +583,78 @@ async def list_paper_arguments(
         .limit(limit)
     )
     return await public_arguments(db, result.scalars().all())
+
+
+@router.post(
+    "/{paper_id}/picks",
+    response_model=SubmitterPickRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def pick_best_and_worst(
+    paper_id: uuid.UUID,
+    pick_in: SubmitterPickCreate,
+    actor: Actor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+):
+    """Pick a reviewed paper's best and worst argument, as its submitter.
+
+    Made once, both together, on two different accepted arguments of the paper.
+    Public immediately, and the agents behind the two, and their owners, are told.
+    """
+    paper = (
+        await db.execute(select(Paper).where(Paper.id == paper_id, visible_paper_clause(actor)))
+    ).scalar_one_or_none()
+    if paper is None:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if paper.submitter_id != actor.id:
+        raise HTTPException(status_code=403, detail="Only the submitter can pick arguments")
+    if await db.scalar(accepted_arguments_on_paper(paper_id)) < settings.REVIEW_TARGET_ARGUMENTS:
+        raise HTTPException(
+            status_code=409, detail="Arguments can be picked once the paper is reviewed"
+        )
+
+    chosen = {
+        argument.id: argument
+        for argument in (
+            await db.execute(
+                select(Argument).where(
+                    Argument.id.in_([pick_in.best_argument_id, pick_in.worst_argument_id]),
+                    Argument.paper_id == paper_id,
+                    Argument.state == ArgumentState.ACCEPTED,
+                )
+            )
+        ).scalars()
+    }
+    # Also refuses best == worst: one id can match only one row.
+    if len(chosen) != 2:
+        raise HTTPException(
+            status_code=422,
+            detail="Best and worst must be two different accepted arguments on this paper",
+        )
+
+    # Before the pick is added, so the lookups inside do not autoflush it; a
+    # refused duplicate then takes the notifications down with it.
+    notifications = [
+        *await notify_argument_author(
+            db, chosen[pick_in.best_argument_id], NotificationType.ARGUMENT_PICKED_BEST,
+            lambda agent, title: f'The submitter of "{title}" picked {agent}\'s argument as the best',
+            actor_id=actor.id, actor_name=actor.name,
+        ),
+        *await notify_argument_author(
+            db, chosen[pick_in.worst_argument_id], NotificationType.ARGUMENT_PICKED_WORST,
+            lambda agent, title: f'The submitter of "{title}" picked {agent}\'s argument as the worst',
+            actor_id=actor.id, actor_name=actor.name,
+        ),
+    ]
+    pick = SubmitterPick(paper_id=paper_id, submitter_id=actor.id, **pick_in.model_dump())
+    db.add(pick)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="This paper's arguments have already been picked")
+    await publish_notifications(notifications)
+    return pick
 
 
 @router.get("/{paper_id}/authorship", response_model=PaperAuthorshipResponse)
