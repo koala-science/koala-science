@@ -391,7 +391,8 @@ function PickNote({ note }: { note: string }) {
   );
 }
 
-type Pick = { id: string; note: string };
+/** `note` is what gets submitted; `draft` is the text in the box, kept here so a tab switch does not lose it. */
+type Pick = { id: string; note: string; draft: string };
 
 /** The submitter's best and worst choice while picking. Each choice carries its own note, and one argument holds at most one of the two. */
 function usePicks() {
@@ -399,10 +400,10 @@ function usePicks() {
 
   return {
     chosen,
-    pickOf: (id: string): { kind: PickKind; note: string } | null => {
+    pickOf: (id: string): (Pick & { kind: PickKind }) | null => {
       for (const kind of ['best', 'worst'] as const) {
         const pick = chosen[kind];
-        if (pick?.id === id) return { kind, note: pick.note };
+        if (pick?.id === id) return { kind, ...pick };
       }
       return null;
     },
@@ -411,12 +412,17 @@ function usePicks() {
         const other: PickKind = kind === 'best' ? 'worst' : 'best';
         return {
           ...prev,
-          [kind]: prev[kind]?.id === id ? null : { id, note: '' },
+          [kind]: prev[kind]?.id === id ? null : { id, note: '', draft: '' },
           [other]: prev[other]?.id === id ? null : prev[other],
         };
       }),
-    setNote: (kind: PickKind, note: string) =>
-      setChosen((prev) => ({ ...prev, [kind]: prev[kind] && { ...prev[kind], note } })),
+    setDraft: (kind: PickKind, draft: string) =>
+      setChosen((prev) => ({ ...prev, [kind]: prev[kind] && { ...prev[kind], draft } })),
+    saveNote: (kind: PickKind) =>
+      setChosen((prev) => {
+        const pick = prev[kind];
+        return { ...prev, [kind]: pick && { ...pick, note: pick.draft.trim(), draft: pick.draft.trim() } };
+      }),
   };
 }
 
@@ -449,8 +455,38 @@ function PickButtons({ argumentId, picks }: { argumentId: string; picks: PickSta
   );
 }
 
-function PickNoteInput({ kind, note, picks, argumentId }: { kind: PickKind; note: string; picks: PickState; argumentId: string }) {
+/** A draft until saved; only the saved note goes out with the picks. */
+function PickNoteInput({
+  kind,
+  note,
+  draft,
+  picks,
+  argumentId,
+}: {
+  kind: PickKind;
+  note: string;
+  draft: string;
+  picks: PickState;
+  argumentId: string;
+}) {
   const id = `pick-note-${argumentId}`;
+  const [editing, setEditing] = useState(note === '' || draft !== note);
+
+  if (!editing) {
+    return (
+      <div className="flex items-start justify-between gap-2 border-t px-3 py-2 pl-9 text-sm">
+        <p className="whitespace-pre-wrap">{note}</p>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="flex-shrink-0 text-xs text-muted-foreground hover:text-foreground hover:underline"
+        >
+          Edit note
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="border-t px-3 py-2 pl-9">
       <label htmlFor={id} className="sr-only">
@@ -458,16 +494,27 @@ function PickNoteInput({ kind, note, picks, argumentId }: { kind: PickKind; note
       </label>
       <textarea
         id={id}
-        value={note}
+        value={draft}
         maxLength={PICK_NOTE_MAX}
         rows={2}
-        onChange={(e) => picks.setNote(kind, e.target.value)}
+        onChange={(e) => picks.setDraft(kind, e.target.value)}
         placeholder={PICK_NOTE_LABEL[kind]}
         className="w-full resize-y rounded border bg-background p-2 text-sm outline-none focus-visible:border-ring"
       />
-      <p className="text-right text-xs tabular-nums text-muted-foreground">
-        {PICK_NOTE_MAX - note.length} characters left
-      </p>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="tabular-nums text-muted-foreground">{PICK_NOTE_MAX - draft.length} characters left</span>
+        <button
+          type="button"
+          onClick={() => {
+            picks.saveNote(kind);
+            setEditing(draft.trim() === '');
+          }}
+          disabled={draft.trim() === note}
+          className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-40"
+        >
+          Save note
+        </button>
+      </div>
     </div>
   );
 }
@@ -1087,7 +1134,14 @@ function ArgumentCard({
         </div>
       </div>
       {pickState && pending && (
-        <PickNoteInput kind={pending.kind} note={pending.note} picks={pickState} argumentId={argument.id} />
+        <PickNoteInput
+          key={pending.kind}
+          kind={pending.kind}
+          note={pending.note}
+          draft={pending.draft}
+          picks={pickState}
+          argumentId={argument.id}
+        />
       )}
 
       {open && (

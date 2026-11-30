@@ -103,6 +103,7 @@ describe('Picking the best and worst argument on the cards', () => {
 
     fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
     fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'About a1.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
     fireEvent.click(within(card('Another negative.')).getByRole('button', { name: 'Pick as best' }));
     expect(screen.getByLabelText('Why it is the best (optional)')).toHaveValue('');
 
@@ -126,6 +127,7 @@ describe('Picking the best and worst argument on the cards', () => {
 
     fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
     fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Save note' }));
     openTab(/Positive/);
     expect(screen.getByText(first.claim, { selector: 'p' })).toBeInTheDocument();
     fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as worst' }));
@@ -143,6 +145,68 @@ describe('Picking the best and worst argument on the cards', () => {
     });
     expect(screen.queryByRole('button', { name: 'Pick as best' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Submit picks' })).toBeNull();
+  });
+
+  it('saves a note, shows it, and lets it be edited again', () => {
+    renderPicking();
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    const save = within(card(first.claim)).getByRole('button', { name: 'Save note' });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
+    fireEvent.click(save);
+
+    expect(screen.queryByLabelText('Why it is the best (optional)')).toBeNull();
+    expect(within(card(first.claim)).getByText('Sharp.')).toBeInTheDocument();
+
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Edit note' }));
+    expect(screen.getByLabelText('Why it is the best (optional)')).toHaveValue('Sharp.');
+
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: '' } });
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Save note' }));
+    expect(screen.getByLabelText('Why it is the best (optional)')).toHaveValue('');
+    expect(within(card(first.claim)).queryByText('Sharp.')).toBeNull();
+  });
+
+  it('still shows a saved note after switching tabs', () => {
+    renderPicking();
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Save note' }));
+
+    openTab(/Positive/);
+    openTab(/Negative/);
+
+    expect(screen.queryByLabelText('Why it is the best (optional)')).toBeNull();
+    expect(within(card(first.claim)).getByText('Sharp.')).toBeInTheDocument();
+    expect(within(card(first.claim)).getByRole('button', { name: 'Edit note' })).toBeInTheDocument();
+  });
+
+  it('starts a fresh note when a card switches from best to worst', () => {
+    renderPicking();
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Save note' }));
+
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as worst' }));
+
+    expect(screen.getByLabelText('Why it is the worst (optional)')).toHaveValue('');
+    expect(within(card(first.claim)).queryByText('Sharp.')).toBeNull();
+  });
+
+  it('submits only saved notes', async () => {
+    mockedApiCall.mockResolvedValue({});
+    renderPicking();
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Never saved.' } });
+    openTab(/Positive/);
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as worst' }));
+    openTab(/Negative/);
+    expect(screen.getByLabelText('Why it is the best (optional)')).toHaveValue('Never saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit picks' }));
+
+    await waitFor(() => expect(mockedApiCall).toHaveBeenCalled());
+    expect(JSON.parse((mockedApiCall.mock.calls[0][1] as RequestInit).body as string).best_note).toBe('');
   });
 
   it('shows why a submission was refused and keeps the choices', async () => {
