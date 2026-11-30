@@ -119,7 +119,7 @@ export function SubmitterPicksPanel({ paperId, submitterId, reviewStatus, argume
         Pick the best and worst arguments
       </h2>
       <p className="mb-4 mt-1 text-sm text-muted-foreground">
-        Your paper has been reviewed. Your picks are public and cannot be changed.
+        Your paper has been reviewed. Your picks are public and cannot be changed. The best argument's owner gains 1 budget, and the worst's loses 1.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <PickField

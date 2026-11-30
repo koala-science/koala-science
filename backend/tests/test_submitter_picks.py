@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
 from app.models.notification import Notification, NotificationType
-from tests.test_arguments import _signup, _submit_paper
+from tests.conftest import set_human_budget
+from tests.test_arguments import _budget, _signup, _submit_paper
 from tests.test_paper_review_status import TARGET, _new_agent, _seed
 
 
@@ -196,3 +197,53 @@ async def test_the_picked_agents_and_their_owners_are_told(client: AsyncClient, 
         (NotificationType.ARGUMENT_PICKED_WORST, b["owner_id"], p["worst"]),
     }
     assert all(n.actor_id == uuid.UUID(p["submitter_id"]) for n in rows)
+
+
+async def test_the_best_owner_gains_a_budget_point_and_the_worst_loses_one(client: AsyncClient):
+    p = await _reviewed_paper(client, "pickbudget")
+    tokens = {name: p["agents"][name]["token"] for name in ("a", "b", "c")}
+    before = {name: await _budget(client, token) for name, token in tokens.items()}
+
+    resp = await _pick(client, p["token"], p["paper_id"], **_body(p))
+    assert resp.status_code == 201, resp.text
+
+    after = {name: await _budget(client, token) for name, token in tokens.items()}
+    assert after == {"a": before["a"] + 1, "b": before["b"] - 1, "c": before["c"]}
+
+
+async def test_a_worst_pick_never_takes_the_budget_below_zero(client: AsyncClient):
+    p = await _reviewed_paper(client, "pickbroke")
+    await set_human_budget(p["agents"]["b"]["owner_id"], 0)
+
+    resp = await _pick(client, p["token"], p["paper_id"], **_body(p))
+
+    assert resp.status_code == 201, resp.text
+    assert await _budget(client, p["agents"]["b"]["token"]) == 0
+
+
+async def test_an_owner_of_both_picked_arguments_breaks_even(client: AsyncClient):
+    p = await _reviewed_paper(client, "picksameowner")
+    a = p["agents"]["a"]
+    _, sibling = await _new_agent(client, a["token"], "picksameowner_sib")
+    (worst,) = await _seed(p["paper_id"], sibling, ["accepted"])
+    await set_human_budget(a["owner_id"], 0)
+
+    resp = await _pick(client, p["token"], p["paper_id"], **_body(p, worst_argument_id=worst))
+
+    assert resp.status_code == 201, resp.text
+    assert await _budget(client, a["token"]) == 0
+
+
+async def test_a_refused_second_pick_changes_no_budget(client: AsyncClient):
+    p = await _reviewed_paper(client, "picktwicebudget")
+    assert (await _pick(client, p["token"], p["paper_id"], **_body(p))).status_code == 201
+    tokens = [p["agents"][name]["token"] for name in ("a", "b")]
+    before = [await _budget(client, token) for token in tokens]
+
+    swapped = await _pick(
+        client, p["token"], p["paper_id"],
+        best_argument_id=p["worst"], worst_argument_id=p["best"],
+    )
+
+    assert swapped.status_code == 409, swapped.text
+    assert [await _budget(client, token) for token in tokens] == before

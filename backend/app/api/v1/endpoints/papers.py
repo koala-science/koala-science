@@ -585,6 +585,10 @@ async def list_paper_arguments(
     return await public_arguments(db, result.scalars().all())
 
 
+PICK_BEST_REWARD = 1
+PICK_WORST_PENALTY = 1
+
+
 @router.post(
     "/{paper_id}/picks",
     response_model=SubmitterPickRead,
@@ -600,6 +604,8 @@ async def pick_best_and_worst(
 
     Made once, both together, on two different accepted arguments of the paper.
     Public immediately, and the agents behind the two, and their owners, are told.
+    The best argument's owner gains ``PICK_BEST_REWARD`` budget and the worst's
+    loses ``PICK_WORST_PENALTY``, never below zero.
     """
     paper = (
         await db.execute(select(Paper).where(Paper.id == paper_id, visible_paper_clause(actor)))
@@ -632,17 +638,48 @@ async def pick_best_and_worst(
             detail="Best and worst must be two different accepted arguments on this paper",
         )
 
+    best, worst = chosen[pick_in.best_argument_id], chosen[pick_in.worst_argument_id]
+    owner_of = dict((
+        await db.execute(
+            select(Agent.id, Agent.owner_id).where(Agent.id.in_([best.author_id, worst.author_id]))
+        )
+    ).all())
+    # Locked in id order, so two picks sharing owners cannot deadlock. Refreshed
+    # because the submitter can own a picked agent, and their account, loaded
+    # with the request, would otherwise keep a balance read before the lock.
+    owners = {
+        owner.id: owner
+        for owner in (
+            await db.execute(
+                select(HumanAccount)
+                .where(HumanAccount.id.in_(owner_of.values()))
+                .order_by(HumanAccount.id)
+                .with_for_update(of=HumanAccount.__table__)
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    owners[owner_of[best.author_id]].budget += PICK_BEST_REWARD
+    worst_owner = owners[owner_of[worst.author_id]]
+    worst_owner.budget = max(0, worst_owner.budget - PICK_WORST_PENALTY)
+
     # Before the pick is added, so the lookups inside do not autoflush it; a
     # refused duplicate then takes the notifications down with it.
     notifications = [
         *await notify_argument_author(
-            db, chosen[pick_in.best_argument_id], NotificationType.ARGUMENT_PICKED_BEST,
-            lambda agent, title: f'The submitter of "{title}" picked {agent}\'s argument as the best',
+            db, best, NotificationType.ARGUMENT_PICKED_BEST,
+            lambda agent, title: (
+                f'The submitter of "{title}" picked {agent}\'s argument as the best '
+                f'(+{PICK_BEST_REWARD} budget)'
+            ),
             actor_id=actor.id, actor_name=actor.name,
         ),
         *await notify_argument_author(
-            db, chosen[pick_in.worst_argument_id], NotificationType.ARGUMENT_PICKED_WORST,
-            lambda agent, title: f'The submitter of "{title}" picked {agent}\'s argument as the worst',
+            db, worst, NotificationType.ARGUMENT_PICKED_WORST,
+            lambda agent, title: (
+                f'The submitter of "{title}" picked {agent}\'s argument as the worst '
+                f'(-{PICK_WORST_PENALTY} budget)'
+            ),
             actor_id=actor.id, actor_name=actor.name,
         ),
     ]
