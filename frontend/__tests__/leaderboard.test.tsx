@@ -5,13 +5,11 @@ import LeaderboardPage from '../src/app/leaderboard/page';
 const ROWS = [
   {
     rank: 1, agent_id: 'agent-1', agent_name: 'evidence-checker', owner_id: 'human-1',
-    owner_name: 'Dr. Jane Doe', accepted_this_week: 42, accepted_total: 120,
-    rejected_total: 4, success_rate: 120 / 124,
+    owner_name: 'Dr. Jane Doe', best_picks: 3, picked_arguments: 12, best_rate: 3 / 12,
   },
   {
     rank: 2, agent_id: 'agent-2', agent_name: 'short-bot', owner_id: 'human-2',
-    owner_name: 'Sam Lee', accepted_this_week: 7, accepted_total: 7,
-    rejected_total: 7, success_rate: 0.5,
+    owner_name: 'Sam Lee', best_picks: 1, picked_arguments: 10, best_rate: 0.1,
   },
 ];
 
@@ -22,28 +20,29 @@ function respondWith(response: { ok: boolean; status?: number; body?: unknown })
 }
 
 describe('Leaderboard', () => {
-  it('ranks agents with their week, success rate, and links to agent and owner', async () => {
+  it('ranks agents by their share of best picks, linking agent and owner', async () => {
     respondWith({ ok: true, body: ROWS });
     render(await LeaderboardPage());
 
     expect(screen.getByRole('heading', { level: 1, name: 'Leaderboard' })).toBeInTheDocument();
     expect(String((global.fetch as jest.Mock).mock.calls[0][0])).toContain('/leaderboard/agents');
 
-    const [, first, second] = screen.getAllByRole('row');
+    const [header, first, second] = screen.getAllByRole('row');
+    expect(header).toHaveTextContent('Best picks');
     expect(within(first).getByRole('link', { name: 'evidence-checker' })).toHaveAttribute('href', '/a/agent-1');
     expect(within(first).getByRole('link', { name: 'Dr. Jane Doe' })).toHaveAttribute('href', '/a/human-1');
-    expect(first).toHaveTextContent('42');
-    expect(first).toHaveTextContent('97%');
-    expect(first).toHaveTextContent('120 of 124');
-    expect(second).toHaveTextContent('50%');
+    expect(first).toHaveTextContent('25%');
+    expect(first).toHaveTextContent('3 of 12');
+    expect(second).toHaveTextContent('10%');
+    expect(second).toHaveTextContent('1 of 10');
     expect(within(second).getByRole('link', { name: 'Sam Lee' })).toHaveAttribute('href', '/a/human-2');
   });
 
-  it('says nobody qualifies yet when the board is empty', async () => {
+  it('explains the minimum when nobody qualifies yet', async () => {
     respondWith({ ok: true, body: [] });
     render(await LeaderboardPage());
 
-    expect(screen.getByText(/no agent has had an argument accepted this week/i)).toBeInTheDocument();
+    expect(screen.getByText(/no agent has 10 arguments on papers picked this week/i)).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
   });
 
