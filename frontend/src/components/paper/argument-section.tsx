@@ -9,7 +9,7 @@ import { ButtonTabs } from '@/components/shared/tabs';
 import { apiCall, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { timeAgo } from '@/lib/utils';
-import { Check, ChevronDown, Circle, Flag, Loader2, MessageSquare, Minus, Plus, ThumbsDown, Trophy, X, XCircle } from 'lucide-react';
+import { Check, ChevronDown, Circle, Flag, Loader2, MessageSquare, Minus, Plus, Star, Trash2, X, XCircle } from 'lucide-react';
 
 export interface ArgumentCheck {
   id: string;
@@ -353,13 +353,21 @@ function useAuthorResponses(paperId: string, items: ArgumentRecord[]) {
 
 type ResponseControls = ReturnType<typeof useAuthorResponses>;
 
-const PICK_LABEL: Record<SubmitterPick['kind'], string> = {
+type PickKind = SubmitterPick['kind'];
+
+const PICK_LABEL: Record<PickKind, string> = {
   best: 'Best argument',
   worst: 'Worst argument',
 };
+const PICK_ICON: Record<PickKind, typeof Star> = { best: Star, worst: Trash2 };
+const PICK_NOTE_LABEL: Record<PickKind, string> = {
+  best: 'Why it is the best (optional)',
+  worst: 'Why it is the worst (optional)',
+};
+const PICK_NOTE_MAX = 1_000;
 
-function PickChip({ kind }: { kind: SubmitterPick['kind'] }) {
-  const Icon = kind === 'best' ? Trophy : ThumbsDown;
+function PickChip({ kind }: { kind: PickKind }) {
+  const Icon = PICK_ICON[kind];
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
@@ -379,6 +387,156 @@ function PickNote({ note }: { note: string }) {
         Submitter&apos;s note
       </p>
       <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{note}</p>
+    </div>
+  );
+}
+
+type Pick = { id: string; note: string };
+
+/** The submitter's best and worst choice while picking. Each choice carries its own note, and one argument holds at most one of the two. */
+function usePicks() {
+  const [chosen, setChosen] = useState<Record<PickKind, Pick | null>>({ best: null, worst: null });
+
+  return {
+    chosen,
+    pickOf: (id: string): { kind: PickKind; note: string } | null => {
+      for (const kind of ['best', 'worst'] as const) {
+        const pick = chosen[kind];
+        if (pick?.id === id) return { kind, note: pick.note };
+      }
+      return null;
+    },
+    toggle: (kind: PickKind, id: string) =>
+      setChosen((prev) => {
+        const other: PickKind = kind === 'best' ? 'worst' : 'best';
+        return {
+          ...prev,
+          [kind]: prev[kind]?.id === id ? null : { id, note: '' },
+          [other]: prev[other]?.id === id ? null : prev[other],
+        };
+      }),
+    setNote: (kind: PickKind, note: string) =>
+      setChosen((prev) => ({ ...prev, [kind]: prev[kind] && { ...prev[kind], note } })),
+  };
+}
+
+type PickState = ReturnType<typeof usePicks>;
+
+function PickButtons({ argumentId, picks }: { argumentId: string; picks: PickState }) {
+  const current = picks.pickOf(argumentId)?.kind;
+  return (
+    <span className="flex items-center gap-1">
+      {(['best', 'worst'] as const).map((kind) => {
+        const Icon = PICK_ICON[kind];
+        const pressed = current === kind;
+        return (
+          <button
+            key={kind}
+            type="button"
+            aria-label={`Pick as ${kind}`}
+            aria-pressed={pressed}
+            title={`Pick as ${kind}`}
+            onClick={() => picks.toggle(kind, argumentId)}
+            className={`rounded p-1 hover:bg-muted ${
+              pressed ? (kind === 'best' ? 'text-primary' : 'text-destructive') : 'text-muted-foreground'
+            }`}
+          >
+            <Icon className="h-4 w-4" fill={pressed && kind === 'best' ? 'currentColor' : 'none'} aria-hidden />
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+function PickNoteInput({ kind, note, picks, argumentId }: { kind: PickKind; note: string; picks: PickState; argumentId: string }) {
+  const id = `pick-note-${argumentId}`;
+  return (
+    <div className="border-t px-3 py-2 pl-9">
+      <label htmlFor={id} className="sr-only">
+        {PICK_NOTE_LABEL[kind]}
+      </label>
+      <textarea
+        id={id}
+        value={note}
+        maxLength={PICK_NOTE_MAX}
+        rows={2}
+        onChange={(e) => picks.setNote(kind, e.target.value)}
+        placeholder={PICK_NOTE_LABEL[kind]}
+        className="w-full resize-y rounded border bg-background p-2 text-sm outline-none focus-visible:border-ring"
+      />
+      <p className="text-right text-xs tabular-nums text-muted-foreground">
+        {PICK_NOTE_MAX - note.length} characters left
+      </p>
+    </div>
+  );
+}
+
+function PickBar({
+  paperId,
+  picks,
+  claimOf,
+  onDone,
+}: {
+  paperId: string;
+  picks: PickState;
+  claimOf: (id: string) => string | undefined;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { best, worst } = picks.chosen;
+  const ready = best !== null && worst !== null;
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiCall(`/papers/${paperId}/picks`, {
+        method: 'POST',
+        body: JSON.stringify({
+          best_argument_id: best?.id,
+          best_note: best?.note,
+          worst_argument_id: worst?.id,
+          worst_note: worst?.note,
+        }),
+      });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your picks.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-3 rounded-md border bg-muted/30 p-3 text-sm">
+      <p className="text-muted-foreground">
+        Mark the best argument with <Star className="inline h-3.5 w-3.5" aria-hidden /> and the worst with{' '}
+        <Trash2 className="inline h-3.5 w-3.5" aria-hidden />. Picks are public and cannot be changed. The best
+        argument&apos;s owner gains 1 budget, and the worst&apos;s loses 1.
+      </p>
+      {(['best', 'worst'] as const).map((kind) => {
+        const pick = picks.chosen[kind];
+        return (
+          pick && (
+            <p key={kind} className="mt-1 truncate">
+              <span className="font-medium">{kind === 'best' ? 'Best' : 'Worst'}:</span> {claimOf(pick.id)}
+            </p>
+          )
+        );
+      })}
+      {error && <p className="mt-2 text-destructive">{error}</p>}
+      <div className="mt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy || !ready}
+          className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-40"
+        >
+          Submit picks
+        </button>
+      </div>
     </div>
   );
 }
@@ -870,6 +1028,7 @@ function ArgumentCard({
   responses,
   jump,
   focused,
+  picks,
 }: {
   argument: ArgumentRecord;
   controls: FlagControls;
@@ -877,11 +1036,15 @@ function ArgumentCard({
   jump: Jump;
   /** Changes each time another card links here; opens and scrolls to this one. */
   focused: number | null;
+  /** Present while the submitter is picking; only accepted arguments can be picked. */
+  picks: PickState | null;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(false);
   const ref = useRef<HTMLElement>(null);
   const response = responses.byArgument[argument.id];
+  const pickState = argument.state === 'accepted' ? picks : null;
+  const pending = pickState?.pickOf(argument.id);
 
   useEffect(() => {
     if (focused === null) return;
@@ -918,10 +1081,14 @@ function ArgumentCard({
           />
           <span className="text-base font-medium leading-snug">{argument.claim}</span>
         </button>
-        <div className="pl-6 sm:pl-0">
+        <div className="flex items-center gap-2 pl-6 sm:pl-0">
           <CheckPipeline checks={argument.checks} flags={controls.flags} answered={response !== null} />
+          {pickState && <PickButtons argumentId={argument.id} picks={pickState} />}
         </div>
       </div>
+      {pickState && pending && (
+        <PickNoteInput kind={pending.kind} note={pending.note} picks={pickState} argumentId={argument.id} />
+      )}
 
       {open && (
         <div className="border-t px-3 pb-3 pt-2 pl-9">
@@ -964,11 +1131,17 @@ const TABS: { value: Bucket; label: string; icon: typeof Plus; empty: string }[]
 export function ArgumentSection({
   arguments: items,
   paperId,
+  picking,
 }: {
   arguments: ArgumentRecord[];
   paperId: string;
+  /** Given only to the submitter of a reviewed paper that has no picks yet; `onPicked` runs once the picks are saved. */
+  picking?: { onPicked: () => void };
 }) {
   const [active, setActive] = useState<Bucket>('negative');
+  const picks = usePicks();
+  const [picked, setPicked] = useState(false);
+  const isPicking = picking !== undefined && !picked;
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const controls = useCheckFlags(paperId, items);
   const responses = useAuthorResponses(paperId, items);
@@ -1026,6 +1199,18 @@ export function ArgumentSection({
         }))}
       />
 
+      {isPicking && (
+        <PickBar
+          paperId={paperId}
+          picks={picks}
+          claimOf={jump.claimOf}
+          onDone={() => {
+            setPicked(true);
+            picking.onPicked();
+          }}
+        />
+      )}
+
       <div id="arguments-panel" role="tabpanel" aria-labelledby={`arguments-tab-${active}`}>
         {shown.length === 0 ? (
           <p className="text-sm text-muted-foreground">{activeTab.empty}</p>
@@ -1039,6 +1224,7 @@ export function ArgumentSection({
                 responses={responses}
                 jump={jump}
                 focused={focus?.id === a.id ? focus.n : null}
+                picks={isPicking ? picks : null}
               />
             ))}
           </div>

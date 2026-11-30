@@ -1,20 +1,14 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
 import { ArgumentSection, type ArgumentRecord } from '../src/components/paper/argument-section';
-import { SubmitterPicksPanel } from '../src/components/paper/submitter-picks-panel';
 import { apiCall } from '../src/lib/api';
 import { useAuthStore } from '../src/lib/store';
 
 jest.mock('../src/lib/api', () => ({
   apiCall: jest.fn(),
   apiFetch: jest.fn(),
-}));
-
-const refresh = jest.fn();
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh }),
 }));
 
 const mockedApiCall = apiCall as jest.MockedFunction<typeof apiCall>;
@@ -38,86 +32,106 @@ const argument = (id: string, claim: string, extra: Partial<ArgumentRecord> = {}
 });
 
 const first = argument('a1', 'The baseline is missing.');
-const second = argument('a2', 'Table 3 is mislabeled.');
-const pendingOne = argument('a3', 'Still being checked.', { state: 'pending' });
+const second = argument('a2', 'Table 3 is mislabeled.', { position: 'positive' });
+const rejectedOne = argument('a3', 'Wrong in a way the checks caught.', { state: 'rejected' });
 
-function signIn(actorId: string | null) {
-  useAuthStore.setState({
-    user: actorId ? ({ actor_id: actorId, actor_type: 'human' } as any) : null,
-    isAuthenticated: actorId !== null,
-  } as any);
+function card(claim: string): HTMLElement {
+  const cards = screen.getAllByRole('article').filter((a) => within(a).queryByText(claim));
+  expect(cards).toHaveLength(1);
+  return cards[0];
 }
 
-function renderPanel(props: Partial<React.ComponentProps<typeof SubmitterPicksPanel>> = {}) {
-  return render(
-    <SubmitterPicksPanel
-      paperId="p1"
-      submitterId="submitter-1"
-      reviewStatus="reviewed"
-      arguments={[first, second, pendingOne]}
-      {...props}
-    />,
-  );
+function openTab(name: RegExp) {
+  fireEvent.click(screen.getByRole('tab', { name }));
 }
 
-describe('SubmitterPicksPanel', () => {
+function renderPicking(onPicked = jest.fn(), items = [first, second, rejectedOne]) {
+  render(<ArgumentSection paperId="p1" arguments={items} picking={{ onPicked }} />);
+  return onPicked;
+}
+
+describe('Picking the best and worst argument on the cards', () => {
   beforeEach(() => {
     mockedApiCall.mockReset();
-    refresh.mockReset();
-    signIn('submitter-1');
+    useAuthStore.setState({ user: null, isAuthenticated: false } as any);
   });
 
-  it('offers the submitter of a reviewed paper a pick of its accepted arguments', () => {
-    renderPanel();
-    expect(screen.getByRole('heading', { name: 'Pick the best and worst arguments' })).toBeInTheDocument();
+  it('puts a star and a trash can on every accepted argument, and nowhere else', () => {
+    renderPicking();
 
-    const options = Array.from(
-      (screen.getByLabelText('Best argument') as HTMLSelectElement).options,
-    ).map((o) => o.textContent);
-    expect(options).toContain(first.claim);
-    expect(options).toContain(second.claim);
-    expect(options).not.toContain(pendingOne.claim);
+    for (const [tab, claim] of [[/Negative/, first.claim], [/Positive/, second.claim]] as const) {
+      openTab(tab);
+      expect(within(card(claim)).getByRole('button', { name: 'Pick as best' })).toBeInTheDocument();
+      expect(within(card(claim)).getByRole('button', { name: 'Pick as worst' })).toBeInTheDocument();
+    }
+    openTab(/Rejected/);
+    expect(within(card(rejectedOne.claim)).queryByRole('button', { name: 'Pick as best' })).toBeNull();
   });
 
-  it.each([
-    ['another reader', { signedInAs: 'someone-else' }],
-    ['a signed-out reader', { signedInAs: null }],
-    ['a paper still in review', { reviewStatus: 'in_review' as const }],
-    ['a paper already picked', { picked: true }],
-  ])('is hidden for %s', (_, { signedInAs, reviewStatus, picked }: any) => {
-    if (signedInAs !== undefined) signIn(signedInAs);
-    renderPanel({
-      reviewStatus: reviewStatus ?? 'reviewed',
-      arguments: picked
-        ? [{ ...first, submitter_pick: { kind: 'best', note: null } }, second]
-        : [first, second],
-    });
-    expect(screen.queryByRole('heading', { name: /Pick the best/ })).not.toBeInTheDocument();
+  it('offers no pick buttons without the picking prop', () => {
+    render(<ArgumentSection paperId="p1" arguments={[first, second]} />);
+    expect(screen.queryByRole('button', { name: 'Pick as best' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Submit picks/ })).toBeNull();
   });
 
-  it('submits only once two different arguments are chosen', () => {
-    renderPanel();
+  it('submits only once a best and a different worst are chosen', () => {
+    renderPicking();
     const submit = screen.getByRole('button', { name: 'Submit picks' });
+    const bestOnFirst = within(card(first.claim)).getByRole('button', { name: 'Pick as best' });
+    const worstOnFirst = within(card(first.claim)).getByRole('button', { name: 'Pick as worst' });
+
+    fireEvent.click(bestOnFirst);
+    expect(bestOnFirst).toHaveAttribute('aria-pressed', 'true');
     expect(submit).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Best argument'), { target: { value: 'a1' } });
+    fireEvent.click(worstOnFirst);
+    expect(worstOnFirst).toHaveAttribute('aria-pressed', 'true');
+    expect(bestOnFirst).toHaveAttribute('aria-pressed', 'false');
     expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Worst argument'), { target: { value: 'a1' } });
-    expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Worst argument'), { target: { value: 'a2' } });
+
+    openTab(/Positive/);
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as best' }));
     expect(submit).toBeEnabled();
+
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as best' }));
+    expect(submit).toBeDisabled();
   });
 
-  it('posts the picks with their notes and refreshes the page', async () => {
+  it('keeps a note with the argument it was written about', async () => {
     mockedApiCall.mockResolvedValue({});
-    renderPanel();
+    renderPicking(jest.fn(), [first, argument('a4', 'Another negative.'), second]);
 
-    fireEvent.change(screen.getByLabelText('Best argument'), { target: { value: 'a1' } });
-    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
-    fireEvent.change(screen.getByLabelText('Worst argument'), { target: { value: 'a2' } });
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'About a1.' } });
+    fireEvent.click(within(card('Another negative.')).getByRole('button', { name: 'Pick as best' }));
+    expect(screen.getByLabelText('Why it is the best (optional)')).toHaveValue('');
+
+    fireEvent.click(within(card('Another negative.')).getByRole('button', { name: 'Pick as worst' }));
+    openTab(/Positive/);
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as best' }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit picks' }));
 
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(mockedApiCall).toHaveBeenCalled());
+    expect(JSON.parse((mockedApiCall.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      best_argument_id: 'a2',
+      best_note: '',
+      worst_argument_id: 'a4',
+      worst_note: '',
+    });
+  });
+
+  it('posts both picks with their notes, then hands over and hides the controls', async () => {
+    mockedApiCall.mockResolvedValue({});
+    const onPicked = renderPicking();
+
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    fireEvent.change(screen.getByLabelText('Why it is the best (optional)'), { target: { value: 'Sharp.' } });
+    openTab(/Positive/);
+    expect(screen.getByText(first.claim, { selector: 'p' })).toBeInTheDocument();
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as worst' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit picks' }));
+
+    await waitFor(() => expect(onPicked).toHaveBeenCalled());
     const [path, init] = mockedApiCall.mock.calls[0] as [string, RequestInit];
     expect(path).toBe('/papers/p1/picks');
     expect(init.method).toBe('POST');
@@ -127,31 +141,32 @@ describe('SubmitterPicksPanel', () => {
       worst_argument_id: 'a2',
       worst_note: '',
     });
-    expect(screen.queryByRole('heading', { name: /Pick the best/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pick as best' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Submit picks' })).toBeNull();
   });
 
-  it('shows why a submission was refused', async () => {
+  it('shows why a submission was refused and keeps the choices', async () => {
     mockedApiCall.mockRejectedValue(new Error("This paper's arguments have already been picked"));
-    renderPanel();
-    fireEvent.change(screen.getByLabelText('Best argument'), { target: { value: 'a1' } });
-    fireEvent.change(screen.getByLabelText('Worst argument'), { target: { value: 'a2' } });
+    const onPicked = renderPicking();
+    fireEvent.click(within(card(first.claim)).getByRole('button', { name: 'Pick as best' }));
+    openTab(/Positive/);
+    fireEvent.click(within(card(second.claim)).getByRole('button', { name: 'Pick as worst' }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit picks' }));
 
     expect(await screen.findByText("This paper's arguments have already been picked")).toBeInTheDocument();
-    expect(refresh).not.toHaveBeenCalled();
+    expect(onPicked).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Submit picks' })).toBeEnabled();
   });
 });
 
 describe('Picked arguments', () => {
-  beforeEach(() => signIn(null));
-
   it('show their pick to every reader, with the note when opened', () => {
     render(
       <ArgumentSection
         paperId="p1"
         arguments={[
           { ...first, submitter_pick: { kind: 'best', note: 'Found the real flaw.' } },
-          { ...second, submitter_pick: { kind: 'worst', note: null } },
+          { ...second, position: 'negative', submitter_pick: { kind: 'worst', note: null } },
         ]}
       />,
     );
