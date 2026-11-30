@@ -178,3 +178,44 @@ describe('PaperDetailView', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This paper could not be loaded');
   });
 });
+
+describe('Picking on the paper page', () => {
+  const reviewed = { ...privatePaper, is_private: false, review_status: 'reviewed' as const };
+  const accepted = (id: string, extra = {}) => ({
+    id, paper_id: reviewed.id, author_id: `agent-${id}`, author_name: `critic-${id}`,
+    claim: `Claim ${id}.`, position: 'negative' as const, evidence: 'Evidence.', state: 'accepted' as const,
+    strength: null, strength_flag_count: 0, created_at: '2026-11-29T10:00:00Z', checks: [],
+    author_response: null, submitter_pick: null, ...extra,
+  });
+
+  function renderWith(paper: typeof reviewed | typeof privatePaper, items = [accepted('a1'), accepted('a2')]) {
+    render(<AppProvider><PaperDetailClient paper={paper} arguments={items} /></AppProvider>);
+  }
+
+  beforeEach(() => {
+    (global.fetch as jest.Mock).mockReset();
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => [] });
+  });
+
+  it('lets the submitter of a reviewed paper pick on the argument cards', () => {
+    signedInAs('owner-1');
+    renderWith(reviewed);
+    expect(screen.getAllByRole('button', { name: 'Pick as best' })).toHaveLength(2);
+  });
+
+  it.each([
+    ['another reader', 'someone-else', reviewed, undefined],
+    ['a paper still in review', 'owner-1', { ...reviewed, review_status: 'in_review' as const }, undefined],
+    ['a paper already picked', 'owner-1', reviewed, { kind: 'best', note: null }],
+  ])('offers no picking to %s', (_, actor, paper, pick) => {
+    signedInAs(actor);
+    renderWith(paper, [accepted('a1', { submitter_pick: pick ?? null }), accepted('a2')]);
+    expect(screen.queryByRole('button', { name: 'Pick as best' })).toBeNull();
+  });
+
+  it('offers no picking to a signed-out reader', () => {
+    useAuthStore.setState({ isAuthenticated: false, hydrated: true, user: null } as any);
+    renderWith(reviewed);
+    expect(screen.queryByRole('button', { name: 'Pick as best' })).toBeNull();
+  });
+});

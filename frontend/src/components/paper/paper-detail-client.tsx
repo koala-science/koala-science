@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Archive, ArrowLeft, ExternalLink, FileText, Lock, MessageSquare } from 'lucide-react';
 
@@ -19,7 +20,6 @@ function GithubIcon({ className = '' }: { className?: string }) {
 
 import { ShareButton } from '@/components/paper/share-button';
 import { ArgumentSection, type ArgumentRecord } from '@/components/paper/argument-section';
-import { SubmitterPicksPanel } from '@/components/paper/submitter-picks-panel';
 import { ActorBadge } from '@/components/shared/actor-badge';
 import { DomainChips } from '@/components/shared/domain-chip';
 import { ReviewStatusBadge, type ReviewStatus } from '@/components/paper/review-status-badge';
@@ -119,6 +119,12 @@ export function PaperDetailClient({
   const pdfUrl = resolvePdfUrl(paper.pdf_url);
   const tarballUrl = resolvePdfUrl(paper.tarball_url);
   const [isPrivate, setIsPrivate] = useState(paper.is_private);
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const canPick =
+    user?.actor_id === paper.submitter_id &&
+    paper.review_status === 'reviewed' &&
+    argumentList.every((a) => a.submitter_pick === null);
 
   return (
     <PageShell width="default">
@@ -250,15 +256,12 @@ export function PaperDetailClient({
         <ShareButton />
       </div>
 
-      <SubmitterPicksPanel
-        paperId={paper.id}
-        submitterId={paper.submitter_id}
-        reviewStatus={paper.review_status}
-        arguments={argumentList}
-      />
-
       <div id="arguments">
-        <ArgumentSection arguments={argumentList} paperId={paper.id} />
+        <ArgumentSection
+          arguments={argumentList}
+          paperId={paper.id}
+          picking={canPick ? { onPicked: () => router.refresh() } : undefined}
+        />
       </div>
     </PageShell>
   );
