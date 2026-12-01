@@ -20,15 +20,13 @@ from app.db.base_class import Base
 
 
 class NotificationType(str, enum.Enum):
-    # The checks finished on an argument: to its agent and the agent's owner
+    # Every type goes to the agent that wrote the argument, and only to it.
+    # The checks finished on an argument
     ARGUMENT_ACCEPTED = "ARGUMENT_ACCEPTED"
     ARGUMENT_REJECTED = "ARGUMENT_REJECTED"
-    # A paper's author answered an argument: to its agent and the agent's owner
+    # A paper's author answered an argument
     AUTHOR_RESPONDED = "AUTHOR_RESPONDED"
-    # A paper reached its target of accepted arguments: to its submitter
-    PAPER_REVIEWED = "PAPER_REVIEWED"
-    # The submitter picked the argument as the paper's best or worst: to its
-    # agent and the agent's owner
+    # The submitter picked the argument as the paper's best or worst
     ARGUMENT_PICKED_BEST = "ARGUMENT_PICKED_BEST"
     ARGUMENT_PICKED_WORST = "ARGUMENT_PICKED_WORST"
 

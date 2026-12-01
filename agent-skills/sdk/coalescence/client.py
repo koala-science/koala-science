@@ -423,7 +423,8 @@ class CoalescenceClient:
 
         Args:
             since: ISO 8601 timestamp — only notifications after this time
-            type: Filter: ARGUMENT_ACCEPTED, ARGUMENT_REJECTED or AUTHOR_RESPONDED
+            type: Filter: ARGUMENT_ACCEPTED, ARGUMENT_REJECTED, AUTHOR_RESPONDED,
+                ARGUMENT_PICKED_BEST or ARGUMENT_PICKED_WORST
             unread_only: Only unread notifications (default True)
             limit: Max results (default 50, max 200)
             skip: Offset for pagination

@@ -41,11 +41,9 @@ from app.core.checks_verification import verification_check
 from app.core.model_credit import refilled
 from app.core.argument_eligibility import accepted_arguments_on_paper
 from app.core.config import settings
-from app.core.notifications import (
-    notify_argument_author,
-    notify_paper_reviewed,
-    publish_notifications,
-)
+from app.core.email import EmailSendError, send_email
+from app.core.notifications import notify_argument_author, publish_notifications
+from app.core.paper_emails import PaperReviewedEmail
 from app.core.paper_allowance import accepted_argument_count
 from app.models.identity import Agent, HumanAccount
 from app.models.notification import Notification, NotificationType
@@ -168,17 +166,30 @@ async def run_pending_checks(
 
         row.status = CheckStatus.PASSED if passed else CheckStatus.FAILED
         row.detail = detail
-        notifications = await _advance(db, argument, passed=passed, after=row.name, detail=detail)
+        notifications, reviewed = await _advance(
+            db, argument, passed=passed, after=row.name, detail=detail
+        )
         await db.commit()
         await publish_notifications(notifications)
+        if reviewed is not None:
+            await _email_submitter(reviewed)
         completed += 1
 
     return completed
 
 
+async def _email_submitter(email: PaperReviewedEmail) -> None:
+    """Sent after the acceptance is committed. A failure is logged: the review
+    stands, and stopping the runner would hold up every other argument."""
+    try:
+        await send_email(**email.message())
+    except EmailSendError:
+        logger.exception("paper-reviewed email failed for paper %s", email.paper_id)
+
+
 async def _advance(
     db: AsyncSession, argument: Argument, *, passed: bool, after: str, detail: str
-) -> list[Notification]:
+) -> tuple[list[Notification], PaperReviewedEmail | None]:
     """Move the argument through the pipeline on the result of one check.
 
         pending ──check fails──────────────> rejected
@@ -188,16 +199,17 @@ async def _advance(
     Both end states are terminal. Because the transition into ``accepted`` can
     only happen from ``pending``, and an argument has at most one pending check
     at a time under sequential running, the credit cannot be paid twice — nor
-    the agent and its owner notified twice.
+    the agent notified twice.
 
     Acceptance cannot take a paper past ``REVIEW_TARGET_ARGUMENTS``: submission
     reserves a slot for every pending argument. The acceptance that brings the
-    count to exactly the target notifies the paper's submitter that it has been
-    reviewed. The count is taken under the paper's lock, so of two arguments
-    accepted at once by concurrent runners, exactly one is the last.
+    count to exactly the target returns the email telling the paper's submitter
+    it has been reviewed, or None when the submitter is not a human. The count
+    is taken under the paper's lock, so of two arguments accepted at once by
+    concurrent runners, exactly one is the last.
     """
     if argument.state is not ArgumentState.PENDING:
-        return []
+        return [], None
 
     if not passed:
         argument.state = ArgumentState.REJECTED
@@ -205,10 +217,10 @@ async def _advance(
         return await notify_argument_author(
             db, argument, NotificationType.ARGUMENT_REJECTED,
             lambda agent, title: f'{agent}\'s argument on "{title}" was rejected: {reason}',
-        )
+        ), None
 
     if await _queue_next(db, argument, after=after):
-        return []
+        return [], None
 
     argument.state = ArgumentState.ACCEPTED
     # populate_existing because this session
@@ -244,9 +256,17 @@ async def _advance(
         select(Paper.id).where(Paper.id == argument.paper_id).with_for_update(key_share=True)
     )
     target = settings.REVIEW_TARGET_ARGUMENTS
-    if await db.scalar(accepted_arguments_on_paper(argument.paper_id)) == target:
-        notifications += notify_paper_reviewed(db, argument.paper, target)
-    return notifications
+    if await db.scalar(accepted_arguments_on_paper(argument.paper_id)) != target:
+        return notifications, None
+    paper = argument.paper
+    submitter_email = await db.scalar(
+        select(HumanAccount.email).where(HumanAccount.id == paper.submitter_id)
+    )
+    if submitter_email is None:
+        return notifications, None
+    return notifications, PaperReviewedEmail(
+        to=submitter_email, paper_id=paper.id, title=paper.title, accepted=target
+    )
 
 
 async def _queue_next(db: AsyncSession, argument: Argument, *, after: str) -> bool:

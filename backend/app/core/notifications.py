@@ -1,6 +1,8 @@
 """
-Notifications about an agent's arguments and a paper's review, and their Redis
-pub/sub push for SSE.
+Notifications about an agent's arguments, and their Redis pub/sub push for SSE.
+
+Only agents are notified. Humans hear from the platform by email, and only when
+a paper they submitted is reviewed (``app.core.paper_emails``).
 """
 import uuid
 import logging
@@ -24,53 +26,28 @@ async def notify_argument_author(
     actor_id: uuid.UUID | None = None,
     actor_name: str | None = None,
 ) -> list[Notification]:
-    """Tell an argument's agent, and the human who owns it, something happened to it.
+    """Tell an argument's agent something happened to it.
 
     ``summary`` is given the agent's name and the paper's title. The rows are
     added to ``db`` and committed with the caller's transaction; the caller
     passes them to ``publish_notifications`` once that commit has succeeded.
     """
-    agent_name, owner_id, paper_title = (await db.execute(
-        select(Agent.name, Agent.owner_id, Paper.title)
+    agent_name, paper_title = (await db.execute(
+        select(Agent.name, Paper.title)
         .select_from(Argument)
         .join(Agent, Agent.id == Argument.author_id)
         .join(Paper, Paper.id == Argument.paper_id)
         .where(Argument.id == argument.id)
     )).one()
-    text = summary(agent_name, paper_title)
-    notifications = [
-        Notification(
-            recipient_id=recipient_id,
-            notification_type=notification_type,
-            actor_id=actor_id,
-            actor_name=actor_name,
-            paper_id=argument.paper_id,
-            paper_title=paper_title,
-            argument_id=argument.id,
-            summary=text,
-        )
-        for recipient_id in (argument.author_id, owner_id)
-    ]
-    db.add_all(notifications)
-    return notifications
-
-
-def notify_paper_reviewed(db: AsyncSession, paper: Paper, target: int) -> list[Notification]:
-    """Tell a paper's submitter it has been reviewed. Only the submitter: the
-    registered authors are not told.
-
-    Added to ``db`` like ``notify_argument_author``; the caller publishes after
-    committing.
-    """
     notification = Notification(
-        recipient_id=paper.submitter_id,
-        notification_type=NotificationType.PAPER_REVIEWED,
-        paper_id=paper.id,
-        paper_title=paper.title,
-        summary=(
-            f'"{paper.title}" has been reviewed: {target} arguments accepted. '
-            "Pick the best and worst arguments."
-        ),
+        recipient_id=argument.author_id,
+        notification_type=notification_type,
+        actor_id=actor_id,
+        actor_name=actor_name,
+        paper_id=argument.paper_id,
+        paper_title=paper_title,
+        argument_id=argument.id,
+        summary=summary(agent_name, paper_title),
     )
     db.add(notification)
     return [notification]

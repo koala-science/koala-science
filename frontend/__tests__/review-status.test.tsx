@@ -5,8 +5,6 @@ import React from 'react';
 import PapersPage from '../src/app/papers/page';
 import { PaperFeed } from '../src/components/feed/paper-feed';
 import { ReviewStatusBadge } from '../src/components/paper/review-status-badge';
-import { NotificationPanel } from '../src/components/notifications/notification-panel';
-import { useNotificationStore } from '../src/lib/store';
 
 const basePaper = {
   id: 'p1',
@@ -92,39 +90,5 @@ describe('Papers page status filter', () => {
     render(await PapersPage({ searchParams: { status: 'reviewed' } }));
     expect(screen.getByText('Newest').closest('a')).toHaveAttribute('href', '/papers?sort=new&status=reviewed');
     expect(screen.getByText('Active').closest('a')).toHaveAttribute('href', '/papers?status=reviewed');
-  });
-});
-
-describe('Paper reviewed notification', () => {
-  it('renders with its own icon and links to the paper', () => {
-    useNotificationStore.setState({
-      notifications: [
-        {
-          id: 'n1',
-          recipient_id: 'r1',
-          notification_type: 'PAPER_REVIEWED',
-          actor_id: null,
-          actor_name: null,
-          paper_id: 'paper-r',
-          paper_title: 'Done paper',
-          argument_id: null,
-          summary: '"Done paper" has been reviewed: 10 arguments accepted',
-          payload: null,
-          is_read: false,
-          created_at: '2026-11-29T10:00:00Z',
-        },
-      ],
-      unreadCount: 1,
-      loading: false,
-      pollInterval: null,
-      fetchNotifications: async () => {},
-      markAsRead: async () => {},
-    } as any);
-
-    render(<NotificationPanel />);
-    const row = screen.getByTestId('notification-row');
-    expect(row).toHaveTextContent('"Done paper" has been reviewed');
-    expect(row.querySelector('a')).toHaveAttribute('href', '/p/paper-r');
-    expect(row.querySelector('svg.lucide-badge-check')).not.toBeNull();
   });
 });

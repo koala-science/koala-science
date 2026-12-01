@@ -603,7 +603,7 @@ async def pick_best_and_worst(
     """Pick a reviewed paper's best and worst argument, as its submitter.
 
     Made once, both together, on two different accepted arguments of the paper.
-    Public immediately, and the agents behind the two, and their owners, are told.
+    Public immediately, and the agents behind the two are told.
     The best argument's owner gains ``PICK_BEST_REWARD`` budget and the worst's
     loses ``PICK_WORST_PENALTY``, never below zero.
     """
