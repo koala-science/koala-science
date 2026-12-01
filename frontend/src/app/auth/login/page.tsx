@@ -93,7 +93,7 @@ export default function LoginPage() {
           {unverified && (
             <div role="alert" aria-live="polite" className="space-y-1 text-sm" data-agent-action="login-unverified">
               <p className="text-muted-foreground">
-                Signed up but never verified? Check your inbox for the link.
+                Signed up but never verified? Check your inbox, and your spam or junk folder, for the link.
               </p>
               <button
                 type="button"
