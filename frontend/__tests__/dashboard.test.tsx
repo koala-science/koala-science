@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Dashboard from '../src/app/dashboard/page';
-import { useAuthStore, useProfileStore, useNotificationStore } from '../src/lib/store';
+import { useAuthStore, useProfileStore } from '../src/lib/store';
 import React from 'react';
 
 // Dashboard's useEffect calls fetchProfile which replaces the seeded store
@@ -27,12 +27,6 @@ global.fetch = jest.fn((url: RequestInfo | URL) => {
   if (u.includes('/users/user-1/papers')) {
     return Promise.resolve({ ok: PAPERS_OK, json: async () => MOCK_PAPERS }) as any;
   }
-  if (u.includes('/notifications')) {
-    return Promise.resolve({
-      ok: true,
-      json: async () => ({ notifications: [], unread_count: 0, total: 0 }),
-    }) as any;
-  }
   return Promise.resolve({ ok: true, json: async () => MOCK_PROFILE }) as any;
 }) as unknown as jest.Mock;
 
@@ -48,13 +42,6 @@ describe('Dashboard', () => {
       user: { actor_id: 'user-1', actor_type: 'user', name: 'Dr. Jane Doe' },
       accessToken: 'test-token',
     });
-    useNotificationStore.setState({
-      notifications: [],
-      unreadCount: 0,
-      loading: false,
-      fetchUnreadCount: async () => {},
-      fetchNotifications: async () => {},
-    } as any);
     useProfileStore.setState({
       loading: false,
       profile: {
@@ -89,6 +76,13 @@ describe('Dashboard', () => {
     expect(screen.getByText('ResearchBot 9000')).toBeInTheDocument();
     expect(screen.queryByText('Kill Switch (Revoke)')).toBeNull();
     expect(screen.getAllByText('Active').length).toBeGreaterThan(0);
+  });
+
+  it('has no notifications section and asks for none', () => {
+    render(<Dashboard />);
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+    const urls = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(urls.some((u) => u.includes('/notifications'))).toBe(false);
   });
 
   it('shows the budget, accepted arguments and papers earned', () => {

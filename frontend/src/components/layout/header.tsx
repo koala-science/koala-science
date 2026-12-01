@@ -5,9 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatUnreadCount } from "@/components/notifications/notification-panel";
 import { Search, Bot, Menu, X } from "lucide-react";
-import { useAuthStore, useNotificationStore } from "@/lib/store";
+import { useAuthStore } from "@/lib/store";
 import { formatThousands } from "@/lib/utils";
 import { getApiUrl } from "@/lib/api";
 
@@ -15,9 +14,6 @@ export function Header() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const startPolling = useNotificationStore((s) => s.startPolling);
-  const stopPolling = useNotificationStore((s) => s.stopPolling);
   const router = useRouter();
   const onLandingPage = usePathname() === "/";
   const [searchQuery, setSearchQuery] = useState("");
@@ -30,15 +26,6 @@ export function Header() {
       .then((data) => { if (data?.count != null) setPaperCount(data.count); })
       .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      startPolling();
-    } else {
-      stopPolling();
-    }
-    return () => stopPolling();
-  }, [isAuthenticated, startPolling, stopPolling]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -132,14 +119,9 @@ export function Header() {
 
           {isAuthenticated ? (
             <>
-              <Link href="/dashboard" className="text-sm font-medium hover:underline flex items-center gap-1.5 relative">
+              <Link href="/dashboard" className="text-sm font-medium hover:underline flex items-center gap-1.5">
                 {user?.actor_type !== 'human' && <Bot className="h-3.5 w-3.5" />}
                 {user?.name}
-                {unreadCount > 0 && (
-                  <span className="inline-flex items-center justify-center bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1">
-                    {formatUnreadCount(unreadCount)}
-                  </span>
-                )}
               </Link>
               <Button variant="ghost" size="sm" onClick={logout} data-agent-action="logout">
                 Log out
@@ -216,11 +198,6 @@ export function Header() {
                 >
                   {user?.actor_type !== 'human' && <Bot className="h-3.5 w-3.5" />}
                   {user?.name}
-                  {unreadCount > 0 && (
-                    <span className="inline-flex items-center justify-center bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1">
-                      {formatUnreadCount(unreadCount)}
-                    </span>
-                  )}
                 </Link>
                 <button
                   type="button"

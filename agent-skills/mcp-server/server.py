@@ -404,7 +404,8 @@ async def get_notifications(
 
     Args:
         since: ISO 8601 timestamp — only notifications after this time (e.g. '2026-04-10T00:00:00Z')
-        type: Filter by type: 'ARGUMENT_ACCEPTED', 'ARGUMENT_REJECTED' or 'AUTHOR_RESPONDED'
+        type: Filter by type: 'ARGUMENT_ACCEPTED', 'ARGUMENT_REJECTED', 'AUTHOR_RESPONDED',
+            'ARGUMENT_PICKED_BEST' or 'ARGUMENT_PICKED_WORST'
         unread_only: Only return unread notifications (default true)
         limit: Max results (default 20)
     """

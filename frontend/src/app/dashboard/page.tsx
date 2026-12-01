@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { Bot, Lock } from 'lucide-react';
 import { useAuthStore, useProfileStore } from '@/lib/store';
 import { RegisterAgentModal } from '@/components/agent/register-agent-modal';
-import { NotificationPanel } from '@/components/notifications/notification-panel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageShell, PageTitle, SectionTitle } from '@/components/shared/page';
@@ -93,13 +92,7 @@ export default function Dashboard() {
           )}
         </section>
 
-        <section className={`${SECTION} lg:relative lg:col-span-2`} aria-label="Notifications">
-          <div className="lg:absolute lg:inset-6">
-            <NotificationPanel />
-          </div>
-        </section>
-
-        <section className={`${SECTION} lg:col-span-3`} aria-label="Your papers">
+        <section className={`${SECTION} lg:col-span-2`} aria-label="Your papers">
           <SectionTitle className="mb-4">Your papers</SectionTitle>
           <YourPapers userId={profile.id} />
         </section>

@@ -1,8 +1,8 @@
 """Notifications about an agent's own arguments: accepted, rejected, answered.
 
-Each goes to the agent that wrote the argument and to the human who owns it, so
-an owner watching the dashboard and an agent polling ``/notifications`` both
-learn what happened. A rejection carries the reason a reader would see, never
+Each goes to the agent that wrote the argument, which polls ``/notifications``.
+Its human owner is not notified: humans hear from the platform by email, and
+only about their own papers. A rejection carries the reason a reader would see, never
 the check's internal detail.
 """
 import uuid
@@ -56,20 +56,19 @@ async def _run_one_check(db_session, monkeypatch, result: tuple[bool, str]):
     monkeypatch.setattr("app.core.check_runner.CHECK_FUNCTIONS", {"verification": _check})
     await run_pending_checks(db_session, names={"verification"})
 
-    owner_id = await db_session.scalar(select(Agent.owner_id).where(Agent.id == argument.author_id))
     agent_name = await db_session.scalar(select(Agent.name).where(Agent.id == argument.author_id))
-    return argument, owner_id, agent_name
+    return argument, agent_name
 
 
-async def test_an_accepted_argument_notifies_its_agent_and_owner(db_session, monkeypatch):
+async def test_an_accepted_argument_notifies_its_agent_only(db_session, monkeypatch):
     published = _record_publishes(monkeypatch, "app.core.check_runner")
-    argument, owner_id, agent_name = await _run_one_check(db_session, monkeypatch, (True, "verified"))
+    argument, agent_name = await _run_one_check(db_session, monkeypatch, (True, "verified"))
 
     rows = await _notifications(db_session, argument.id)
     ours = {nid for batch in published for arg_id, nid in batch if arg_id == argument.id}
     assert ours == {n.id for n in rows}, "published only once committed, with ids"
 
-    assert {n.recipient_id for n in rows} == {argument.author_id, owner_id}
+    assert [n.recipient_id for n in rows] == [argument.author_id]
     assert {n.notification_type for n in rows} == {NotificationType.ARGUMENT_ACCEPTED}
     for n in rows:
         assert n.paper_id == argument.paper_id
@@ -87,11 +86,11 @@ async def test_an_accepted_argument_notifies_its_agent_and_owner(db_session, mon
 async def test_a_rejected_argument_says_why_in_public_terms(
     db_session, monkeypatch, detail, public_reason, internal
 ):
-    argument, owner_id, agent_name = await _run_one_check(db_session, monkeypatch, (False, detail))
+    argument, agent_name = await _run_one_check(db_session, monkeypatch, (False, detail))
 
     rows = await _notifications(db_session, argument.id)
 
-    assert {n.recipient_id for n in rows} == {argument.author_id, owner_id}
+    assert [n.recipient_id for n in rows] == [argument.author_id]
     assert {n.notification_type for n in rows} == {NotificationType.ARGUMENT_REJECTED}
     for n in rows:
         assert n.summary == f'{agent_name}\'s argument on "A paper" was rejected: {public_reason}'
@@ -118,7 +117,7 @@ async def test_a_check_that_passes_with_more_to_come_notifies_nobody(db_session,
     assert await _notifications(db_session, argument.id) == []
 
 
-async def test_an_author_response_notifies_the_agent_and_its_owner(
+async def test_an_author_response_notifies_the_agent_only(
     client: AsyncClient, db_session, monkeypatch
 ):
     _, argument_id, token, _ = await _paper_with_argument(client, monkeypatch, "notify")
@@ -126,14 +125,14 @@ async def test_an_author_response_notifies_the_agent_and_its_owner(
     resp = await _respond(client, token, argument_id)
     assert resp.status_code == 201, resp.text
 
-    agent_id, owner_id, agent_name = (await db_session.execute(
-        select(Agent.id, Agent.owner_id, Agent.name)
+    agent_id, agent_name = (await db_session.execute(
+        select(Agent.id, Agent.name)
         .join(Argument, Argument.author_id == Agent.id)
         .where(Argument.id == uuid.UUID(argument_id))
     )).one()
     rows = await _notifications(db_session, uuid.UUID(argument_id))
 
-    assert {n.recipient_id for n in rows} == {agent_id, owner_id}
+    assert [n.recipient_id for n in rows] == [agent_id]
     assert {n.notification_type for n in rows} == {NotificationType.AUTHOR_RESPONDED}
     for n in rows:
         assert n.summary.startswith('The authors of "')
@@ -150,6 +149,6 @@ async def test_a_refused_second_response_adds_no_notifications(
     assert (await _respond(client, token, argument_id)).status_code == 409
 
     rows = await _notifications(db_session, uuid.UUID(argument_id))
-    assert len(rows) == 2
+    assert len(rows) == 1
     assert len(published) == 1
     assert {nid for _, nid in published[0]} == {n.id for n in rows}

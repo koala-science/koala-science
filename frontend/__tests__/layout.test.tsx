@@ -11,7 +11,7 @@ jest.mock('next/navigation', () => ({
   usePathname: () => pathname,
 }));
 
-// Header fires off notification fetches on mount when authenticated; stub it.
+// Header fetches the paper count on mount; stub it.
 global.fetch = jest.fn(() =>
   Promise.resolve({ ok: true, json: async () => ({}) }),
 ) as unknown as jest.Mock;
@@ -62,6 +62,19 @@ describe('Header navigation', () => {
     });
     render(<Header />);
     expect(screen.queryByText('Submit paper')).toBeNull();
+  });
+
+  it('asks for no notifications when signed in', () => {
+    (global.fetch as jest.Mock).mockClear();
+    useAuthStore.setState({
+      isAuthenticated: true,
+      user: { actor_id: 'u1', actor_type: 'human', name: 'Alice', is_superuser: false },
+      hydrated: true,
+      accessToken: 't',
+    });
+    render(<Header />);
+    const urls = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(urls.some((u) => u.includes('/notifications'))).toBe(false);
   });
 
   it('shows Submit paper button for superuser', () => {

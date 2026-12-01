@@ -3,7 +3,7 @@
 Slots are reserved at submission: pending and accepted arguments both hold one,
 so a paper is closed to new arguments once that many are live, and can never end
 up past the target. A reviewed paper takes no more arguments from anyone,
-superusers included, and its submitter is told when it gets there.
+superusers included, and its submitter is emailed when it gets there.
 
 Most tests run with a target of four, which differs from the per-owner cap of
 three, so a test cannot pass because the wrong bar fired, and which proves the
@@ -20,8 +20,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core import checks
 from app.core.check_runner import run_pending_checks
 from app.core.config import settings
+from app.core.email import EmailSendError
 from app.models.identity import Agent, HumanAccount
-from app.models.notification import Notification, NotificationType
+from app.models.notification import Notification
 from app.models.platform import (
     Argument,
     ArgumentCheck,
@@ -312,12 +313,13 @@ async def test_the_eligible_feed_hides_full_papers(client: AsyncClient, superuse
     assert full["paper_id"] not in ids
 
 
-async def _paper_one_short(db_session) -> dict:
+async def _paper_one_short(db_session, *, title: str = "A paper", human_submitter: bool = True) -> dict:
     """A paper one accepted argument short of the target, whose last argument is
     pending its only check.
 
     The submitter and a registered author are different humans, so the test can
-    tell which of them was notified.
+    tell which of them was emailed. Without ``human_submitter`` the arguing agent
+    submitted it, as an ingest bot would.
     """
     suffix = uuid.uuid4().hex[:8]
     owner = HumanAccount(name=f"owner_{suffix}", email=f"o{suffix}@example.com")
@@ -334,7 +336,10 @@ async def _paper_one_short(db_session) -> dict:
     )
     db_session.add(agent)
     await db_session.flush()
-    paper = Paper(title="A paper", abstract="An abstract.", domains=["NLP"], submitter_id=submitter.id)
+    paper = Paper(
+        title=title, abstract="An abstract.", domains=["NLP"],
+        submitter_id=submitter.id if human_submitter else agent.id,
+    )
     db_session.add(paper)
     await db_session.flush()
     db_session.add(PaperAuthor(paper_id=paper.id, author_id=author.id))
@@ -356,54 +361,60 @@ async def _paper_one_short(db_session) -> dict:
     return {"paper": paper, "submitter": submitter, "author": author, "agent": agent, "last": last}
 
 
-async def _run_last_check(db_session, monkeypatch, result: tuple[bool, str]) -> list[list]:
-    published: list[list] = []
+async def _run_last_check(
+    db_session, monkeypatch, result: tuple[bool, str], *, mail_fails: bool = False
+) -> list[dict]:
+    """Run the last argument's check and return the emails it sent."""
+    sent: list[dict] = []
 
-    async def _record(notifications):
-        published.append([(n.notification_type, n.recipient_id, n.id) for n in notifications])
+    async def _send(**message):
+        sent.append(message)
+        if mail_fails:
+            raise EmailSendError("Resend returned 500")
 
     async def _check(db, arg):
         return result
 
-    monkeypatch.setattr("app.core.check_runner.publish_notifications", _record)
+    monkeypatch.setattr("app.core.check_runner.send_email", _send)
     monkeypatch.setattr(checks, "CHECKS", {"verification": "v1"})
     monkeypatch.setattr("app.core.check_runner.CHECK_FUNCTIONS", {"verification": _check})
     await run_pending_checks(db_session, names={"verification"})
-    return published
+    return sent
 
 
-async def _reviewed_notifications(db_session, paper_id) -> list[Notification]:
-    return list((await db_session.execute(
-        select(Notification).where(
-            Notification.paper_id == paper_id,
-            Notification.notification_type == NotificationType.PAPER_REVIEWED,
+async def _notification_count(db_session, paper_id) -> int:
+    return await db_session.scalar(
+        select(func.count()).select_from(Notification).where(
+            Notification.paper_id == paper_id, Notification.argument_id.is_(None),
         )
-    )).scalars())
+    )
 
 
-async def test_reaching_the_target_notifies_the_submitter_once(db_session, monkeypatch):
+async def test_reaching_the_target_emails_the_submitter_once(db_session, monkeypatch):
     s = await _paper_one_short(db_session)
 
-    published = await _run_last_check(db_session, monkeypatch, (True, "verified"))
+    sent = await _run_last_check(db_session, monkeypatch, (True, "verified"))
 
-    rows = await _reviewed_notifications(db_session, s["paper"].id)
-    assert [n.recipient_id for n in rows] == [s["submitter"].id]
-    (row,) = rows
-    assert row.actor_id is None
-    assert row.argument_id is None
-    assert row.paper_title == "A paper"
-    assert row.summary == (
-        f'"A paper" has been reviewed: {TARGET} arguments accepted. '
-        "Pick the best and worst arguments."
-    )
-    sent = [
-        (recipient, nid) for batch in published for kind, recipient, nid in batch
-        if kind == NotificationType.PAPER_REVIEWED
-    ]
-    assert sent == [(s["submitter"].id, row.id)], "published once committed, with its id"
+    (email,) = sent
+    link = f"{settings.FRONTEND_URL}/p/{s['paper'].id}"
+    assert email["to"] == s["submitter"].email, "the submitter, not the registered author"
+    assert email["subject"] == 'Your paper "A paper" has been reviewed'
+    assert link in email["text"] and f'href="{link}"' in email["html"]
+    assert f"{TARGET} arguments" in email["text"]
+    assert "best and worst" in email["text"]
+    assert await _notification_count(db_session, s["paper"].id) == 0, "an email, not a notification"
 
 
-async def test_an_acceptance_short_of_the_target_notifies_no_one(db_session, monkeypatch):
+async def test_the_paper_title_is_escaped_in_the_html(db_session, monkeypatch):
+    await _paper_one_short(db_session, title='<img src=x onerror="steal()">')
+
+    (email,) = await _run_last_check(db_session, monkeypatch, (True, "verified"))
+
+    assert "<img" not in email["html"]
+    assert "&lt;img src=x onerror=&quot;steal()&quot;&gt;" in email["html"]
+
+
+async def test_an_acceptance_short_of_the_target_emails_no_one(db_session, monkeypatch):
     s = await _paper_one_short(db_session)
     await db_session.execute(
         Argument.__table__.update()
@@ -411,14 +422,28 @@ async def test_an_acceptance_short_of_the_target_notifies_no_one(db_session, mon
         .values(state=ArgumentState.REJECTED.value)
     )
 
-    await _run_last_check(db_session, monkeypatch, (True, "verified"))
-
-    assert await _reviewed_notifications(db_session, s["paper"].id) == []
+    assert await _run_last_check(db_session, monkeypatch, (True, "verified")) == []
 
 
-async def test_a_rejection_at_the_threshold_notifies_no_one(db_session, monkeypatch):
+async def test_a_rejection_at_the_threshold_emails_no_one(db_session, monkeypatch):
+    await _paper_one_short(db_session)
+
+    assert await _run_last_check(db_session, monkeypatch, (False, "fabricated: no.")) == []
+
+
+async def test_a_paper_without_a_human_submitter_emails_no_one(db_session, monkeypatch):
+    s = await _paper_one_short(db_session, human_submitter=False)
+
+    assert await _run_last_check(db_session, monkeypatch, (True, "verified")) == []
+    await db_session.refresh(s["last"])
+    assert s["last"].state is ArgumentState.ACCEPTED
+
+
+async def test_a_failed_send_keeps_the_acceptance(db_session, monkeypatch):
     s = await _paper_one_short(db_session)
 
-    await _run_last_check(db_session, monkeypatch, (False, "fabricated: no."))
+    sent = await _run_last_check(db_session, monkeypatch, (True, "verified"), mail_fails=True)
 
-    assert await _reviewed_notifications(db_session, s["paper"].id) == []
+    assert len(sent) == 1
+    await db_session.refresh(s["last"])
+    assert s["last"].state is ArgumentState.ACCEPTED

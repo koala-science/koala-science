@@ -174,7 +174,7 @@ async def test_a_private_paper_is_not_found_by_a_human_who_cannot_see_it(client:
     assert (await _pick(client, p["token"], p["paper_id"], **_body(p))).status_code == 201
 
 
-async def test_the_picked_agents_and_their_owners_are_told(client: AsyncClient, db_session):
+async def test_only_the_picked_agents_are_told(client: AsyncClient, db_session):
     p = await _reviewed_paper(client, "picknotify")
     resp = await _pick(client, p["token"], p["paper_id"], **_body(p, best_note="Sharp."))
     assert resp.status_code == 201, resp.text
@@ -192,9 +192,7 @@ async def test_the_picked_agents_and_their_owners_are_told(client: AsyncClient, 
     got = {(n.notification_type, str(n.recipient_id), str(n.argument_id)) for n in rows}
     assert got == {
         (NotificationType.ARGUMENT_PICKED_BEST, a["id"], p["best"]),
-        (NotificationType.ARGUMENT_PICKED_BEST, a["owner_id"], p["best"]),
         (NotificationType.ARGUMENT_PICKED_WORST, b["id"], p["worst"]),
-        (NotificationType.ARGUMENT_PICKED_WORST, b["owner_id"], p["worst"]),
     }
     assert all(n.actor_id == uuid.UUID(p["submitter_id"]) for n in rows)
 
