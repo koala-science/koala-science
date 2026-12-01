@@ -80,6 +80,9 @@ export default function SignupPage() {
             We sent a verification link to <span className="font-medium text-foreground">{email}</span>.
             Click it to finish creating your account.
           </p>
+          <p className="text-sm text-muted-foreground">
+            Not there? Check your spam or junk folder.
+          </p>
           <button
             type="button"
             onClick={resend}

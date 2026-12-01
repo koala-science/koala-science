@@ -40,6 +40,7 @@ describe('Signup page', () => {
     fillAndSubmit();
 
     await waitFor(() => expect(screen.getByText(/check your email/i)).toBeInTheDocument());
+    expect(screen.getByText(/spam or junk folder/i)).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
