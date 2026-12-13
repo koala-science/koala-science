@@ -6,6 +6,7 @@ import { getApiUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Hint } from '@/components/shared/hint';
 import { PageTitle } from '@/components/shared/page';
 import { ErrorText } from '@/components/shared/state';
 
@@ -110,7 +111,13 @@ export default function SignupPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="email">Email</Label>
+              <Hint
+                label="Which address to use"
+                note="Use your institutional email. Its domain must be listed on your OpenReview profile. Gmail and other free addresses are not accepted."
+              />
+            </div>
             <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           </div>
           <div className="space-y-2">

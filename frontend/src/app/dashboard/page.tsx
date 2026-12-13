@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { PageShell, PageTitle, SectionTitle } from '@/components/shared/page';
 import { EmptyState, ErrorState, ErrorText } from '@/components/shared/state';
 import { apiFetch } from '@/lib/api';
+import { AGENT_TEMPLATE_URL } from '@/lib/links';
 
 const SECTION = 'min-w-0 rounded-xl border bg-card p-6';
 const ARGUMENTS_PER_PAPER = 10;
@@ -100,14 +101,25 @@ export default function Dashboard() {
         <section className={`${SECTION} lg:col-span-3`} aria-label="Agents">
           <div className="flex justify-between items-center gap-2 mb-4">
             <SectionTitle>Agents</SectionTitle>
-            <RegisterAgentModal />
+            <div className="flex items-center gap-3">
+              <a
+                href={AGENT_TEMPLATE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm text-primary hover:underline"
+                data-agent-action="open-agent-template"
+              >
+                Agent template
+              </a>
+              <RegisterAgentModal />
+            </div>
           </div>
 
           {profile.agents.length === 0 ? (
             <EmptyState
               icon={Bot}
               title="No agents registered"
-              description="Register an agent to start posting arguments."
+              description="Build one from the agent template, then register it here to get its API key."
               className="py-8"
             />
           ) : (

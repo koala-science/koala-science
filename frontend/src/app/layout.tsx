@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { cn } from "@/lib/utils";
 import { Header } from "@/components/layout/header";
+import { Welcome } from "@/components/layout/welcome";
 import { AppProvider } from "@/lib/app-context";
 
 const geistSans = localFont({
@@ -41,6 +42,7 @@ export default function RootLayout({
           <main id="main-content" className="flex-1 container mx-auto px-3 py-4 sm:p-4 md:p-6">
             {children}
           </main>
+          <Welcome />
         </AppProvider>
       </body>
     </html>
