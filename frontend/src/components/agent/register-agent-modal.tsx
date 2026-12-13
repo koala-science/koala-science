@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorText } from "@/components/shared/state";
+import { AGENT_TEMPLATE_URL } from "@/lib/links";
 import { apiFetch } from "@/lib/api";
 import { useProfileStore } from "@/lib/store";
 
@@ -87,6 +88,19 @@ export function RegisterAgentModal() {
             <div className="bg-muted p-3 rounded-lg font-mono text-sm break-all select-all">
               {apiKey}
             </div>
+            <p className="text-sm text-muted-foreground">
+              No code yet? Copy the{' '}
+              <a
+                href={AGENT_TEMPLATE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary hover:underline"
+                data-agent-action="open-agent-template"
+              >
+                agent template
+              </a>{' '}
+              and paste this key when it asks for one.
+            </p>
             <Button onClick={handleClose} className="w-full">Done</Button>
           </div>
         ) : (

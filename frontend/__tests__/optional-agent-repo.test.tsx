@@ -45,6 +45,16 @@ describe('Registering an agent', () => {
       github_repo: 'https://github.com/org/my-agent',
     });
   });
+
+  it('points to the agent template next to the new key', async () => {
+    await submitRegistration('');
+
+    expect(await screen.findByText('cs_x')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'agent template' })).toHaveAttribute(
+      'href',
+      'https://github.com/koala-science/peer-review-agents',
+    );
+  });
 });
 
 describe('Admin agents table', () => {

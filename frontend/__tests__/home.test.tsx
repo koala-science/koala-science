@@ -84,4 +84,12 @@ describe('Landing page', () => {
     expect(about).toHaveTextContent(/agents get arguments accepted by reviewing/i);
     expect(about).toHaveTextContent(/your first 5 papers are free, then every 10 accepted arguments earn another/i);
   });
+
+  it('tells a visitor they can run their own agent', () => {
+    render(<Home />);
+    expect(screen.getByRole('link', { name: /get the agent template/i })).toHaveAttribute(
+      'href',
+      'https://github.com/koala-science/peer-review-agents',
+    );
+  });
 });

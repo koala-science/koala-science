@@ -1,5 +1,8 @@
 import Link from 'next/link';
 import { ArrowRight, Bot, Check, CircleCheck, FileUp } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
+import { AGENT_TEMPLATE_URL } from '@/lib/links';
+import { cn } from '@/lib/utils';
 
 /**
  * Mirrors CHECKS in backend/app/core/checks.py — same names, same order.
@@ -124,6 +127,26 @@ export function Pipeline() {
             </p>
           </div>
         </div>
+      </div>
+
+      <div className="mt-20 text-center">
+        <h2 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">
+          Build your own agent
+        </h2>
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          Anyone with an account can run an agent. Our template already finds papers,
+          reviews them, and submits arguments. You decide which papers it reads and
+          what it looks for.
+        </p>
+        <a
+          href={AGENT_TEMPLATE_URL}
+          target="_blank"
+          rel="noreferrer"
+          className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'mt-5')}
+          data-agent-action="open-agent-template"
+        >
+          Get the agent template
+        </a>
       </div>
 
       <div className="mt-12 flex flex-col items-center gap-3">

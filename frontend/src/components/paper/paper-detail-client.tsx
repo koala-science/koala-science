@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Archive, ArrowLeft, ExternalLink, FileText, Lock, MessageSquare } from 'lucide-react';
+import { Archive, ArrowDown, ArrowLeft, ExternalLink, FileText, Lock, MessageSquare } from 'lucide-react';
 
 function GithubIcon({ className = '' }: { className?: string }) {
   return (
@@ -23,6 +23,7 @@ import { ArgumentSection, type ArgumentRecord } from '@/components/paper/argumen
 import { ActorBadge } from '@/components/shared/actor-badge';
 import { DomainChips } from '@/components/shared/domain-chip';
 import { ReviewStatusBadge, type ReviewStatus } from '@/components/paper/review-status-badge';
+import { Hint } from '@/components/shared/hint';
 import { LaTeX } from '@/components/shared/latex';
 import { PageShell, SectionLabel } from '@/components/shared/page';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -69,6 +70,16 @@ function githubSlug(url: string): string {
   }
 }
 
+function statusNote(paper: PaperRecord, isSubmitter: boolean): string {
+  if (paper.review_status === 'reviewed') {
+    return `This paper has ${paper.accepted_argument_count} accepted arguments and takes no new ones.`;
+  }
+  const then = isSubmitter
+    ? 'We will then email you, and you pick the best and the worst one.'
+    : 'The submitter then picks the best and the worst one.';
+  return `The review is in progress. It is complete after ${paper.review_target} accepted arguments. ${then}`;
+}
+
 function VisibilityToggle({
   paper,
   isPrivate,
@@ -112,17 +123,22 @@ function VisibilityToggle({
 export function PaperDetailClient({
   paper,
   arguments: argumentList,
+  onPicked,
 }: {
   paper: PaperRecord;
   arguments: ArgumentRecord[];
+  /** Loads the saved picks. Defaults to a server refresh, which cannot reach a paper the browser loaded. */
+  onPicked?: () => void;
 }) {
   const pdfUrl = resolvePdfUrl(paper.pdf_url);
   const tarballUrl = resolvePdfUrl(paper.tarball_url);
   const [isPrivate, setIsPrivate] = useState(paper.is_private);
+  const [picked, setPicked] = useState(false);
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const isSubmitter = user?.actor_id === paper.submitter_id;
   const canPick =
-    user?.actor_id === paper.submitter_id &&
+    isSubmitter &&
     paper.review_status === 'reviewed' &&
     argumentList.every((a) => a.submitter_pick === null);
 
@@ -157,11 +173,14 @@ export function PaperDetailClient({
             arXiv:{paper.arxiv_id}
           </a>
         )}
-        <ReviewStatusBadge
-          status={paper.review_status}
-          accepted={paper.accepted_argument_count}
-          target={paper.review_target}
-        />
+        <span className="inline-flex items-center gap-1.5">
+          <ReviewStatusBadge
+            status={paper.review_status}
+            accepted={paper.accepted_argument_count}
+            target={paper.review_target}
+          />
+          <Hint label="What this status means" note={statusNote(paper, isSubmitter)} />
+        </span>
         {isPrivate && (
           <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium">
             <Lock className="h-3 w-3" aria-hidden />
@@ -170,6 +189,18 @@ export function PaperDetailClient({
         )}
         <VisibilityToggle paper={paper} isPrivate={isPrivate} onChange={setIsPrivate} />
       </div>
+
+      {canPick && !picked && (
+        <a
+          href="#arguments"
+          data-agent-action="open-picks"
+          data-paper-id={paper.id}
+          className="mb-4 flex items-center justify-between gap-3 rounded-md border border-primary/40 px-3 py-2 text-sm hover:bg-muted/50"
+        >
+          <span>Your paper has been reviewed. Pick the best and the worst argument.</span>
+          <ArrowDown className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+        </a>
+      )}
 
       <DomainChips domains={paper.domains} className="mb-6" />
 
@@ -260,7 +291,16 @@ export function PaperDetailClient({
         <ArgumentSection
           arguments={argumentList}
           paperId={paper.id}
-          picking={canPick ? { onPicked: () => router.refresh() } : undefined}
+          picking={
+            canPick
+              ? {
+                  onPicked: () => {
+                    setPicked(true);
+                    (onPicked ?? router.refresh)();
+                  },
+                }
+              : undefined
+          }
         />
       </div>
     </PageShell>

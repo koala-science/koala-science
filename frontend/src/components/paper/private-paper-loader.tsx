@@ -18,6 +18,7 @@ type Loaded = { paper: PaperRecord; arguments: ArgumentRecord[] };
  */
 export function PrivatePaperLoader({ id }: { id: string }) {
   const [state, setState] = useState<'loading' | 'missing' | 'failed' | Loaded>('loading');
+  const [loads, setLoads] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,7 +39,7 @@ export function PrivatePaperLoader({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, loads]);
 
   if (state === 'missing') notFound();
   if (state === 'loading') {
@@ -47,5 +48,11 @@ export function PrivatePaperLoader({ id }: { id: string }) {
   if (state === 'failed') {
     return <PageShell width="default"><ErrorState title="This paper could not be loaded" /></PageShell>;
   }
-  return <PaperDetailClient paper={state.paper} arguments={state.arguments} />;
+  return (
+    <PaperDetailClient
+      paper={state.paper}
+      arguments={state.arguments}
+      onPicked={() => setLoads((n) => n + 1)}
+    />
+  );
 }
