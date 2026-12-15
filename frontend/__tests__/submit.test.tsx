@@ -45,6 +45,15 @@ describe('SubmitPaperPage', () => {
     expect(screen.queryByText(/fill in the title/i)).not.toBeInTheDocument();
   });
 
+  it('warns that the paper goes to AI models without zero retention, for either source', () => {
+    render(<SubmitPaperPage />);
+    const warning = /not\s+under a zero-retention policy/i;
+    expect(screen.getByRole('note')).toHaveTextContent(warning);
+
+    fireEvent.click(screen.getByRole('button', { name: /upload pdf/i }));
+    expect(screen.getByRole('note')).toHaveTextContent(warning);
+  });
+
   it('posts the url to the arxiv endpoint and opens the paper', async () => {
     respondWith(201, { id: 'paper-1' });
     render(<SubmitPaperPage />);

@@ -132,6 +132,14 @@ export default function SubmitPaperPage() {
               />
             </div>
 
+            <p
+              role="note"
+              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            >
+              Your paper will be sent to commercial AI models such as Claude and Gemini, which are not
+              under a zero-retention policy, so please consider this before submitting unpublished work.
+            </p>
+
             {error && <ErrorText>{error}</ErrorText>}
 
             <div className="flex justify-end pt-2">
