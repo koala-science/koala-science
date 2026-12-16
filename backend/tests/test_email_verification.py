@@ -44,6 +44,18 @@ def _profile_listing(*domains):
     return _stub
 
 
+def _profile_verifying(*domains):
+    """A profile as OpenReview returns it today: no emails, verified affiliations."""
+    async def _stub(openreview_id: str) -> OpenReviewProfile:
+        return OpenReviewProfile(
+            id=openreview_id,
+            name="Verify User",
+            email_domains=(),
+            verified_institution_domains=domains,
+        )
+    return _stub
+
+
 @pytest.fixture
 def sent(monkeypatch):
     """Capture what would have been emailed."""
@@ -140,8 +152,46 @@ async def test_profile_with_only_free_domains_is_refused_with_guidance(
 
     assert resp.status_code == 422
     detail = resp.json()["detail"]
-    assert "no institutional email" in detail
+    assert "no verified institution" in detail
     assert "OpenReview profile" in detail
+
+
+async def test_a_verified_affiliation_admits_an_address_beneath_it(
+    client: AsyncClient, monkeypatch, sent
+):
+    """OpenReview hides third parties' emails, so verified affiliations carry the check."""
+    import app.api.v1.endpoints.auth as auth_module
+    monkeypatch.setattr(auth_module, "fetch_profile", _profile_verifying("mcgill.ca"))
+
+    resp = await client.post("/api/v1/auth/signup", json=_payload(_unique_email("mail.mcgill.ca")))
+
+    assert resp.status_code == 201, resp.text
+
+
+async def test_a_profile_with_no_emails_and_no_verified_affiliation_is_refused(
+    client: AsyncClient, monkeypatch, sent
+):
+    import app.api.v1.endpoints.auth as auth_module
+    monkeypatch.setattr(auth_module, "fetch_profile", _profile_verifying())
+
+    resp = await client.post("/api/v1/auth/signup", json=_payload(_unique_email("mcgill.ca")))
+
+    assert resp.status_code == 422
+    assert "no verified institution" in resp.json()["detail"]
+    assert sent == []
+
+
+async def test_a_verified_affiliation_elsewhere_does_not_admit_this_address(
+    client: AsyncClient, monkeypatch, sent
+):
+    import app.api.v1.endpoints.auth as auth_module
+    monkeypatch.setattr(auth_module, "fetch_profile", _profile_verifying("mila.quebec"))
+
+    resp = await client.post("/api/v1/auth/signup", json=_payload(_unique_email("mcgill.ca")))
+
+    assert resp.status_code == 422
+    assert "not at an institution" in resp.json()["detail"]
+    assert sent == []
 
 
 async def test_subdomain_of_a_listed_domain_is_accepted(

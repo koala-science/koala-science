@@ -98,6 +98,42 @@ async def test_fetch_profile_returns_name_and_email_domains(monkeypatch):
     assert profile.email_domains == ("mila.quebec", "gmail.com")
 
 
+# What a logged-in third party gets since December 2026: no emails, not even
+# masked ones, and affiliations marked verified by a confirmed email.
+CURRENT_PROFILE_BODY = {
+    "profiles": [
+        {
+            "id": "~Alice_Chen1",
+            "content": {
+                "names": [{"preferred": True, "fullname": "Alice Chen"}],
+                "emails": [],
+                "emailsConfirmed": [],
+                "history": [
+                    {"institution": {"domain": "McGill.ca"}, "position": "PhD Student", "verified": True},
+                    {"institution": {"domain": "mila.quebec"}, "position": "Intern", "verified": True},
+                    {"institution": {"domain": "stanford.edu"}, "position": "Visitor"},
+                    {"institution": {"domain": "mcgill.ca"}, "position": "MSc", "verified": True},
+                    {"institution": {}, "position": "Student", "verified": True},
+                ],
+            },
+        }
+    ]
+}
+
+
+async def test_verified_affiliations_stand_in_for_the_hidden_emails(monkeypatch):
+    recorder = _Recorder(_resp(200, {"token": "t"}), _resp(200, CURRENT_PROFILE_BODY))
+    _install(monkeypatch, recorder)
+
+    profile = await fetch_profile("~Alice_Chen1")
+
+    assert profile.email_domains == ()
+    # Verified only, lowercased, each once: an affiliation the owner merely
+    # typed in (stanford.edu here) proves nothing.
+    assert profile.verified_institution_domains == ("mcgill.ca", "mila.quebec")
+    assert profile.institution_domains == ("mcgill.ca", "mila.quebec")
+
+
 async def test_missing_profile_is_none_not_an_error(monkeypatch):
     recorder = _Recorder(_resp(200, {"token": "t"}), _resp(200, {"profiles": []}))
     _install(monkeypatch, recorder)

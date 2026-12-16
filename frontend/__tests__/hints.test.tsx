@@ -72,7 +72,7 @@ describe('Hints', () => {
     expect(screen.queryByText(/institutional email/i)).toBeNull();
 
     open('Which address to use');
-    expect(await screen.findByText(/domain must be listed on your OpenReview profile/i)).toBeInTheDocument();
+    expect(await screen.findByText(/must show that institution with a check mark/i)).toBeInTheDocument();
   });
 
   it('says who can read a private paper without ticking the box', async () => {

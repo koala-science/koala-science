@@ -115,7 +115,7 @@ export default function SignupPage() {
               <Label htmlFor="email">Email</Label>
               <Hint
                 label="Which address to use"
-                note="Use your institutional email. Its domain must be listed on your OpenReview profile. Gmail and other free addresses are not accepted."
+                note="Use your institutional email. Your OpenReview profile must show that institution with a check mark, which appears once you confirm an email there. Gmail and other free addresses are not accepted."
               />
             </div>
             <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
