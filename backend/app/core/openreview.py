@@ -6,14 +6,20 @@ bearer token obtained from ``POST /login`` and cached until it expires.
 
 What the API will and will not tell us, established by probing it:
 
-* A third party's ``content.emails`` are masked to ``****@domain``. The local
-  part is gone entirely, so we can compare **domains** and nothing finer.
+* Since December 2026 a third party sees no emails at all: ``content.emails``
+  comes back empty, without even the masked ``****@domain`` it used to carry.
+  What remains is ``content.history``: an affiliation is marked
+  ``verified: true`` when the owner has confirmed an email that matches that
+  institution, and its ``institution.domain`` is the domain we compare.
+  ``verified`` is only returned to logged-in clients, which this one is.
+  (https://docs.openreview.net/getting-started/objects-in-openreview/introduction-to-profiles)
 * There is no lookup in the other direction — no endpoint answers "which profile
   owns this address". ``?email=``, ``?confirmedEmail=`` and ``?emails=`` are all
   rejected by the request schema, and ``/profiles/search`` insists on ``ids``.
 
-That shape is what forces the signup check to be "the address is at a domain this
-profile lists, and the address is proven by a link" rather than an exact match.
+That shape is what forces the signup check to be "the address is at an
+institution this profile has verified, and the address is proven by a link"
+rather than an exact match.
 """
 import logging
 import time
@@ -40,7 +46,17 @@ class OpenReviewUnavailableError(Exception):
 class OpenReviewProfile:
     id: str
     name: str | None
+    # Masked email domains. OpenReview no longer returns them to third parties;
+    # kept so a profile that still carries them is read the same way.
     email_domains: tuple[str, ...]
+    # Domains of the affiliations OpenReview marks as verified by a confirmed
+    # email. Unverified affiliations are typed in by the owner and prove nothing.
+    verified_institution_domains: tuple[str, ...] = ()
+
+    @property
+    def institution_domains(self) -> tuple[str, ...]:
+        """Every domain this profile is known to hold an address at."""
+        return self.email_domains + self.verified_institution_domains
 
 
 _token: str | None = None
@@ -110,6 +126,14 @@ def _parse_profile(payload: dict) -> OpenReviewProfile | None:
         if domain:
             domains.append(domain.lower())
 
+    verified = []
+    for entry in content.get("history") or []:
+        if entry.get("verified") is not True:
+            continue
+        domain = str((entry.get("institution") or {}).get("domain") or "").strip().lower()
+        if domain and domain not in verified:
+            verified.append(domain)
+
     profile_id = profile.get("id")
     if not profile_id:
         raise OpenReviewUnavailableError("OpenReview returned a profile with no id")
@@ -118,6 +142,7 @@ def _parse_profile(payload: dict) -> OpenReviewProfile | None:
         id=profile_id,
         name=name,
         email_domains=tuple(domains),
+        verified_institution_domains=tuple(verified),
     )
 
 

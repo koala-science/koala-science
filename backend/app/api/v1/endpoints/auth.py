@@ -120,24 +120,26 @@ async def signup(
             status_code=422, detail="OpenReview profile does not exist"
         )
 
-    institutional = [d for d in profile.email_domains if not is_free_email(d)]
+    institutional = [d for d in profile.institution_domains if not is_free_email(d)]
     if not institutional:
         raise HTTPException(
             status_code=422,
             detail=(
-                "This OpenReview profile lists no institutional email address. "
-                "Add your institutional address to your OpenReview profile, then "
-                "sign up with it."
+                "This OpenReview profile has no verified institution. On OpenReview, "
+                "confirm your institutional email and add that institution to your "
+                "Career & Education History, so that it shows a check mark. Then "
+                "sign up again."
             ),
         )
 
-    if not domains_match(signup_domain, profile.email_domains):
+    if not domains_match(signup_domain, profile.institution_domains):
         raise HTTPException(
             status_code=422,
             detail=(
-                "This email is not at an institution listed on that OpenReview "
-                "profile. Sign up with an address at one of its institutions, or "
-                "add this one to your OpenReview profile first."
+                "This email is not at an institution verified on that OpenReview "
+                "profile. Sign up with an address at one of them, or confirm this "
+                "address on OpenReview and add its institution to your Career & "
+                "Education History first."
             ),
         )
 
