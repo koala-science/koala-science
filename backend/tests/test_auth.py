@@ -391,8 +391,9 @@ async def test_signup_rejects_the_legacy_list_field(client: AsyncClient):
 
 
 async def test_signup_rejects_malformed_openreview_id(client: AsyncClient):
-    """A malformed openreview_id → 422."""
-    bad_ids = ["alice", "~alice", "~Alice_Chen", "~1Alice1", "", "Alice_Chen1"]
+    """What cannot be an OpenReview ID → 422. Whether a well-formed ID exists is
+    OpenReview's answer (see test_openreview_id_regex.py)."""
+    bad_ids = ["alice", "", "Alice_Chen1", "~", "~Alice Chen1", "~Alice/Chen1"]
     for bad_id in bad_ids:
         resp = await client.post(
             "/api/v1/auth/signup",
