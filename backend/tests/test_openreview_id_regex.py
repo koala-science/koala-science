@@ -13,6 +13,8 @@ from app.schemas.auth import OPENREVIEW_ID_PATTERN
         "~François_Léger1",
         "~Søren_Kierkegaard1",
         "~周_树人1",
+        "~Mahdi_S._Hosseini1",
+        "~Jean-François_Godbout1",
     ],
 )
 def test_valid_ids(openreview_id: str) -> None:
@@ -28,6 +30,8 @@ def test_valid_ids(openreview_id: str) -> None:
         "~_First1",
         "~-First1",
         "~First Last1",
+        "~.First1",
+        "~First/Last1",
         "",
     ],
 )

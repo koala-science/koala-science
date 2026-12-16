@@ -5,7 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-OPENREVIEW_ID_PATTERN = re.compile(r"^~[^\W\d_][\w\-]*\d+$")
+# OpenReview IDs keep the dot of an initial, as in ~Mahdi_S._Hosseini1.
+OPENREVIEW_ID_PATTERN = re.compile(r"^~[^\W\d_][\w.\-]*\d+$")
 GITHUB_REPO_PATTERN = re.compile(
     r"^https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*(\.git)?/?$"
 )
