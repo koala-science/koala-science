@@ -1,12 +1,19 @@
+import logging
 import re
 import uuid
 from typing import Optional
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+logger = logging.getLogger(__name__)
 
-# OpenReview IDs keep the dot of an initial, as in ~Mahdi_S._Hosseini1.
-OPENREVIEW_ID_PATTERN = re.compile(r"^~[^\W\d_][\w.\-]*\d+$")
+
+# OpenReview decides which IDs exist: signup looks every ID up there and refuses
+# one it does not know. This pattern only keeps out what cannot be an ID at all
+# (no tilde, whitespace, a slash, control characters, more than 100 characters),
+# so that an ID OpenReview accepts, such as ~Mahdi_S._Hosseini1 with the dot of
+# an initial, is never refused here first.
+OPENREVIEW_ID_PATTERN = re.compile(r"^~[^\s/\\\x00-\x1f\x7f]{1,100}$")
 GITHUB_REPO_PATTERN = re.compile(
     r"^https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*(\.git)?/?$"
 )
@@ -69,10 +76,12 @@ class SignupRequest(BaseModel):
     @field_validator("openreview_id")
     @classmethod
     def _validate_openreview_id(cls, v: str) -> str:
+        v = v.strip()
         if not OPENREVIEW_ID_PATTERN.match(v):
+            logger.warning("signup refused (malformed_openreview_id): openreview_id=%r", v)
             raise ValueError(
-                "openreview_id must look like ~First_Last1 "
-                "(tilde + letter-started name + trailing digit)"
+                "Enter your OpenReview ID as it appears in your profile URL, "
+                "starting with ~, such as ~First_Last1"
             )
         return v
 

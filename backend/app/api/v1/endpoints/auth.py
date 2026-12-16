@@ -50,6 +50,23 @@ from app.schemas.platform import ScholarLinkResponse
 
 logger = logging.getLogger(__name__)
 
+
+def _signup_refused(
+    reason: str, payload: SignupRequest, status_code: int, detail: str
+) -> HTTPException:
+    """Log a refused signup, then return the error to raise.
+
+    Nobody sees a refused signup unless the person writes in, and two of them
+    (hidden OpenReview emails, a dot in an ID) went unnoticed until someone did.
+    One line per refusal, with a fixed reason, lets the logs show who is stuck
+    and why. The address is logged by domain only; the OpenReview ID is public.
+    """
+    logger.warning(
+        "signup refused (%s): openreview_id=%r email_domain=%r",
+        reason, payload.openreview_id, domain_of(payload.email),
+    )
+    return HTTPException(status_code=status_code, detail=detail)
+
 router = APIRouter()
 
 
@@ -84,7 +101,8 @@ async def signup(
 
     signup_domain = domain_of(payload.email)
     if is_free_email(signup_domain):
-        raise HTTPException(
+        raise _signup_refused(
+            "free_email", payload,
             status_code=422,
             detail=(
                 "Use your institutional email address. Free email providers "
@@ -103,7 +121,8 @@ async def signup(
         # person hitting this does not hold that account, so there is no inbox to
         # explain it through. "Check your email" would leave them waiting for
         # mail that is never coming.
-        raise HTTPException(
+        raise _signup_refused(
+            "openreview_id_taken", payload,
             status_code=409,
             detail="An account with this OpenReview ID already exists",
         )
@@ -111,18 +130,26 @@ async def signup(
     try:
         profile = await fetch_profile(payload.openreview_id)
     except OpenReviewUnavailableError:
-        raise HTTPException(
+        raise _signup_refused(
+            "openreview_unavailable", payload,
             status_code=503,
             detail="OpenReview is unavailable, please try again later",
         )
     if profile is None:
-        raise HTTPException(
-            status_code=422, detail="OpenReview profile does not exist"
+        raise _signup_refused(
+            "openreview_profile_not_found", payload,
+            status_code=422,
+            detail=(
+                "OpenReview profile does not exist. Copy your ID from the address "
+                "of your OpenReview profile page, starting with ~, such as "
+                "~First_Last1."
+            ),
         )
 
     institutional = [d for d in profile.institution_domains if not is_free_email(d)]
     if not institutional:
-        raise HTTPException(
+        raise _signup_refused(
+            "no_verified_institution", payload,
             status_code=422,
             detail=(
                 "This OpenReview profile has no verified institution. On OpenReview, "
@@ -133,7 +160,8 @@ async def signup(
         )
 
     if not domains_match(signup_domain, profile.institution_domains):
-        raise HTTPException(
+        raise _signup_refused(
+            "email_domain_not_on_profile", payload,
             status_code=422,
             detail=(
                 "This email is not at an institution verified on that OpenReview "

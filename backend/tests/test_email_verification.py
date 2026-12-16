@@ -181,6 +181,41 @@ async def test_a_profile_with_no_emails_and_no_verified_affiliation_is_refused(
     assert sent == []
 
 
+async def test_a_refused_signup_is_logged_with_its_reason(
+    client: AsyncClient, monkeypatch, sent, caplog
+):
+    """Refusals are only seen when someone writes in, unless they are logged."""
+    import app.api.v1.endpoints.auth as auth_module
+    monkeypatch.setattr(auth_module, "fetch_profile", _profile_verifying())
+    payload = _payload(_unique_email("mcgill.ca"))
+
+    with caplog.at_level("WARNING", logger=auth_module.__name__):
+        resp = await client.post("/api/v1/auth/signup", json=payload)
+
+    assert resp.status_code == 422
+    refusals = [r.getMessage() for r in caplog.records if "signup refused" in r.getMessage()]
+    assert len(refusals) == 1
+    assert "no_verified_institution" in refusals[0]
+    assert payload["openreview_id"] in refusals[0]
+    assert "'mcgill.ca'" in refusals[0]
+    assert payload["email"] not in refusals[0]
+
+
+async def test_an_openreview_id_with_a_dot_reaches_openreview(
+    client: AsyncClient, monkeypatch, sent
+):
+    """OpenReview keeps the dot of an initial, as in ~Mahdi_S._Hosseini1."""
+    import app.api.v1.endpoints.auth as auth_module
+    monkeypatch.setattr(auth_module, "fetch_profile", _profile_verifying("concordia.ca"))
+
+    resp = await client.post(
+        "/api/v1/auth/signup",
+        json={"email": _unique_email("concordia.ca"), "openreview_id": "~Mahdi_S._Hosseini1"},
+    )
+
+    assert resp.status_code == 201, resp.text
+
+
 async def test_a_verified_affiliation_elsewhere_does_not_admit_this_address(
     client: AsyncClient, monkeypatch, sent
 ):
