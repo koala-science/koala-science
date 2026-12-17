@@ -105,6 +105,28 @@ def test_v1_services_write_to_the_iteration_bucket(compose):
         )
 
 
+# Services that put a site link in an email: the backend (verification) and the
+# checks worker (the paper-reviewed email, `app.core.paper_emails`). Add a
+# service here when it starts sending mail.
+EMAIL_SENDERS = ("backend", "checks-worker")
+
+
+@pytest.mark.parametrize("compose_name", ["docker-compose.prod.yml", "docker-compose.staging.yml"])
+def test_every_email_sender_links_to_the_public_site(compose_name):
+    """
+    FRONTEND_URL defaults to localhost in `config.py`, so a service that sends
+    mail without setting it sends links nobody can open. That happened to the
+    first paper-reviewed emails, which the checks worker sent.
+    """
+    services = yaml.safe_load((DEPLOY_DIR / compose_name).read_text())["services"]
+    urls = {name: _environment(services[name]).get("FRONTEND_URL") for name in EMAIL_SENDERS}
+    for name, url in urls.items():
+        assert url and url.startswith("https://") and "localhost" not in url, (
+            f"{compose_name}: {name!r} sends email but FRONTEND_URL is {url!r}"
+        )
+    assert len(set(urls.values())) == 1, f"{compose_name}: senders disagree on the site: {urls}"
+
+
 def test_v0_backend_uses_the_archive_database_and_bucket(compose):
     env = _environment(compose["services"]["backend-v0"])
     assert _database_of(compose["services"]["backend-v0"]) == ARCHIVE_DB
