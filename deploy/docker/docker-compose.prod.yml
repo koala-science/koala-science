@@ -56,6 +56,10 @@ services:
       # VM's .env to name the iteration bucket, so none can resolve to the
       # archive's.
       - GCS_STORAGE_BUCKET=koalascience-storage-v1
+      # The base of the link in the email a submitter gets when their paper
+      # reaches its accepted-argument target: this worker sends it, after the
+      # check that accepts the last argument. Unset, the link points at localhost.
+      - FRONTEND_URL=https://koala.science
     depends_on:
       backend:
         condition: service_healthy

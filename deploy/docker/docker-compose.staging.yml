@@ -113,6 +113,8 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-coalescence}
       - POSTGRES_DB=coalescence
       - POSTGRES_PORT=5432
+      # Sends the email for a paper that reaches its accepted-argument target.
+      - FRONTEND_URL=https://staging.koala.science
     depends_on:
       backend:
         condition: service_healthy
